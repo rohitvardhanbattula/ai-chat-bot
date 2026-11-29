@@ -30,6 +30,8 @@ export interface ModelResponse {
     content: string;
     latency: number;
     error?:  string;
+    /** Still receiving text — the answer can't be accepted yet. */
+    streaming?: boolean;
 }
 
 export interface ChatMessage {
@@ -54,7 +56,7 @@ export type AppState = 'input' | 'comparison' | 'active-chat';
 
 
 // ── Attachments ───────────────────────────────────────────────────────────────
-export type AttachmentKind = 'pdf' | 'docx' | 'xlsx' | 'csv';
+export type AttachmentKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image';
 
 export interface SpreadsheetSheetMeta {
     name:      string;
@@ -74,6 +76,19 @@ export interface UploadMeta {
     pages?:        number;
     sheets?:       SpreadsheetSheetMeta[];
     hiddenSheets?: number;
+    /** Spreadsheets: every row is stored server-side and queried by the AI with exact tools. */
+    dataset?:      DatasetMeta;
+    /** Images: stored server-side, sent to the model as vision input. */
+    image?:        { id: string; mimeType: string };
+}
+
+export interface DatasetMeta {
+    id:             string;
+    rows:           number;
+    columns:        number;
+    /** true = small enough that the full data is also in the prompt; false = profile + sample only. */
+    inline:         boolean;
+    expiresInDays?: number;
 }
 
 export interface PiiFinding {
@@ -92,4 +107,28 @@ export interface UploadResult {
     /** Findings beyond the review list that the server already redacted. */
     piiOverflow?: number;
     meta?:        UploadMeta;
+}
+
+/** One file attached to the chat input (several can be attached at once). */
+export interface Attachment {
+    /** Client-side id for React keys / removal. */
+    key:         string;
+    file:        File;
+    result:      UploadResult | null;
+    isUploading: boolean;
+    /** Object URL for image thumbnails. */
+    previewUrl?: string;
+}
+
+export interface SendOptions {
+    webSearch?: boolean;
+}
+
+export interface ChatSearchResult {
+    sessionId: string;
+    title:     string;
+    snippet:   string | null;
+    role:      'user' | 'assistant' | null;
+    messageId: string | null;
+    createdAt: string;
 }

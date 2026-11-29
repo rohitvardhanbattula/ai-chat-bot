@@ -12,7 +12,7 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
     const modelName = MODELS && MODELS[modelId] ? MODELS[modelId].name : modelId.toUpperCase();
     
     const hasErrorText = response?.content?.includes("model is not available at the moment");
-    const isDisabled = !response || !!response.error || isClaude || isLoading || hasErrorText;
+    const isDisabled = !response || !!response.error || isClaude || isLoading || hasErrorText || !!response.streaming;
 
     let displayContent = response?.content || "";
     let errorCount = 0;

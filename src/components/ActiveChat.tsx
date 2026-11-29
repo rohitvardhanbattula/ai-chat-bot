@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Star, Copy, Check, Download, FileSpreadsheet } from "lucide-react";
-import { ChatMessage, ModelId, MODELS } from "@/types/chat";
+import { ArrowLeft, Star, Copy, Check, Download, FileSpreadsheet, RefreshCw, Pencil, FileText, FileType2, ChevronDown } from "lucide-react";
+import { ChatMessage, ModelId, MODELS, SendOptions } from "@/types/chat";
+import { exportChatAsPdf, exportChatAsWord } from "@/lib/exportChat";
 import MarkdownRenderer from "./MarkdownRenderer";
 import ChatInput from "./ChatInput";
 import RatingPopup from "./RatingPopup";
@@ -17,9 +18,17 @@ interface ActiveChatProps {
   modelId: ModelId;
   chatId: string;
   messages: ChatMessage[];
-  onSendMessage: (prompt: string, category: string, extractedText: string | null) => void;
+  onSendMessage: (prompt: string, category: string, extractedText: string | null, options: SendOptions) => void;
+  /** Re-answer the last user message. */
+  onRegenerate: () => void;
+  /** Replace a sent user message (and everything after it) and answer again. */
+  onEditMessage: (messageId: string, newPrompt: string) => void;
+  /** Chat title, used for exports. */
+  title?: string;
   onBack: () => void;
   isLoading: boolean;
+  /** An answer is still streaming in (send / regenerate / edit wait for it). */
+  isStreaming?: boolean;
   /** Whether a SAP connection was established for this session (lifted from Index). */
   isSapConnected: boolean;
   /** Called when a (re-)connection succeeds so Index can update its state. */
@@ -38,11 +47,50 @@ const ActiveChat = ({
   isSapConnected,
   onSapConnected,
   onSapDisconnected,
+  onRegenerate,
+  onEditMessage,
+  title,
+  isStreaming = false,
 }: ActiveChatProps) => {
+  const isBusy = isLoading || isStreaming;
   const model = MODELS[modelId];
   const bottomRef = useRef<HTMLDivElement>(null);
   const [ratingModal, setRatingModal] = useState({ isOpen: false, modelId: '' });
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const lastAssistantIndex = (() => {
+    for (let k = messages.length - 1; k >= 0; k--) if (messages[k].role === "assistant") return k;
+    return -1;
+  })();
+  const lastUserIndex = (() => {
+    for (let k = messages.length - 1; k >= 0; k--) if (messages[k].role === "user") return k;
+    return -1;
+  })();
+
+  const runExport = async (kind: "pdf" | "word") => {
+    setExportOpen(false);
+    setExporting(true);
+    try {
+      const input = { title: title || "Chat", modelName: model?.name || "AI Assistant", messages };
+      if (kind === "pdf") await exportChatAsPdf(input); else await exportChatAsWord(input);
+    } catch (err) {
+      console.error("[Export chat] failed", err);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const submitEdit = () => {
+    const text = editText.trim();
+    if (!editingId || !text) return;
+    onEditMessage(editingId, text);
+    setEditingId(null);
+    setEditText("");
+  };
 
   // ── Auto-scroll ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -277,6 +325,29 @@ const ActiveChat = ({
         <div className="flex items-center gap-2">
           {/* Connect / reconnect SAP from the message toolbar below — this badge is status-only. */}
           <SapBadge />
+          <div className="relative">
+            <button
+              type="button"
+              disabled={exporting || messages.length === 0}
+              onClick={() => setExportOpen(o => !o)}
+              onBlur={() => setTimeout(() => setExportOpen(false), 150)}
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground border border-border rounded px-2 py-1 disabled:opacity-50"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+            >
+              <Download className="w-3.5 h-3.5" /> {exporting ? "Exporting…" : "Export chat"} <ChevronDown className="w-3 h-3" />
+            </button>
+            {exportOpen && (
+              <div role="menu" className="absolute right-0 mt-1 w-40 rounded-md border border-border bg-popover shadow-md z-20 py-1 text-xs">
+                <button role="menuitem" type="button" onMouseDown={e => e.preventDefault()} onClick={() => runExport("pdf")} className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-muted">
+                  <FileText className="w-3.5 h-3.5" /> PDF document
+                </button>
+                <button role="menuitem" type="button" onMouseDown={e => e.preventDefault()} onClick={() => runExport("word")} className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-muted">
+                  <FileType2 className="w-3.5 h-3.5" /> Word document
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -295,8 +366,28 @@ const ActiveChat = ({
                 <div className="text-sm prose prose-invert max-w-none">
                   <MarkdownRenderer content={msg.content} />
                 </div>
+              ) : editingId && editingId === msg.ID ? (
+                <div className="flex flex-col gap-2 min-w-[18rem]">
+                  <textarea
+                    autoFocus
+                    value={editText}
+                    onChange={e => setEditText(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitEdit(); }
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    rows={Math.min(10, Math.max(2, editText.split("\n").length))}
+                    className="w-full rounded border border-border bg-background p-2 text-sm text-foreground outline-none focus:border-primary"
+                    aria-label="Edit message"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingId(null)} className="text-xs px-2 py-1 rounded border border-border hover:bg-muted">Cancel</button>
+                    <button type="button" onClick={submitEdit} disabled={!editText.trim() || isBusy} className="text-xs px-2 py-1 rounded bg-primary text-primary-foreground disabled:opacity-50">Save &amp; send</button>
+                  </div>
+                  <span className="text-[10px] text-muted-foreground">Everything after this message will be replaced by the new answer.</span>
+                </div>
               ) : (
-                <p className="text-sm leading-relaxed">{msg.content}</p>
+                <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
               )}
 
               <div className="flex justify-between items-center mt-3 pt-2 border-t border-border/30">
@@ -322,6 +413,16 @@ const ActiveChat = ({
                       <Download className="w-3 h-3" />
                       Save as PDF
                     </button>
+                    {i === lastAssistantIndex && !isBusy && lastUserIndex !== -1 && (
+                      <button
+                        onClick={onRegenerate}
+                        className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                        title="Generate a new answer to the last message"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Regenerate
+                      </button>
+                    )}
                     {parseMarkdownTables(msg.content).length > 0 && (
                       <button
                         onClick={() => downloadTablesAsExcel(msg.content).catch(err => console.error("[Excel export] failed", err))}
@@ -332,10 +433,18 @@ const ActiveChat = ({
                       </button>
                     )}
                   </div>
+                ) : msg.ID && !isBusy && editingId !== msg.ID ? (
+                  <button
+                    onClick={() => { setEditingId(msg.ID!); setEditText(msg.content); }}
+                    className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                    title="Edit and resend"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit
+                  </button>
                 ) : (
                   <div />
                 )}
-                <p className="text[10px] text-muted-foreground ml-auto">
+                <p className="text-[10px] text-muted-foreground ml-auto">
                   {formatTime(msg.createdAt || msg.timestamp)}
                 </p>
               </div>
@@ -363,7 +472,7 @@ const ActiveChat = ({
       <div className="p-4 border-t border-border bg-card">
         <ChatInput
           onSubmit={onSendMessage}
-          isLoading={isLoading}
+          isLoading={isBusy}
           minimal
           placeholder={`Message ${model?.name || 'AI Assistant'}...`}
           sapSessionId={chatId}

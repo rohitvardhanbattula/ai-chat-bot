@@ -1,13 +1,14 @@
 import { useState, useRef, useCallback } from 'react';
-import { Send, Zap, Code2, Database, Workflow, AlertCircle, Paperclip, X, Plug } from 'lucide-react';
+import { Send, Zap, Code2, Database, Workflow, AlertCircle, Paperclip, X, Plug, Globe } from 'lucide-react';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
 import { PiiPanel } from './PiiPanel';
 import { useAttachment } from '@/hooks/useAttachment';
-import { ACCEPT_ATTR, ACCEPTED_LABEL, MAX_FILE_SIZE, MAX_PROMPT_CHARS } from '@/lib/attachments';
+import { ACCEPT_ATTR, ACCEPTED_LABEL, MAX_FILE_SIZE, MAX_PROMPT_CHARS, MAX_ATTACHMENTS } from '@/lib/attachments';
+import type { SendOptions } from '@/types/chat';
 
 interface ChatInputProps {
-    onSubmit: (prompt: string, category: string, extractedText: string | null) => void;
+    onSubmit: (prompt: string, category: string, extractedText: string | null, options: SendOptions) => void;
     isLoading?: boolean;
     minimal?: boolean;
     placeholder?: string;
@@ -52,11 +53,13 @@ const ChatInput = ({
     const [input,          setInput]         = useState('');
     const [category,       setCategory]      = useState<string>(CATEGORIES[0]);
     const [isSapModalOpen, setIsSapModalOpen] = useState(false);
+    const [webSearch,      setWebSearch]     = useState(false);
+    const [isDragging,     setIsDragging]    = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const {
-        file, result, piiList, isUploading, error: uploadError, textToSend,
-        attach, clear: removeFile, togglePii, setAllPii, dismissError
+        attachments, piiList, isUploading, error: uploadError, textToSend,
+        attach, remove: removeFile, togglePii, setAllPii, dismissError
     } = useAttachment();
 
     const isBusy = isLoading || isUploading || !!isLimitReached;
@@ -66,10 +69,24 @@ const ChatInput = ({
         const trimmed = input.trim();
         if (!trimmed || isBusy) return;
 
-        onSubmit(trimmed, category, textToSend);
+        onSubmit(trimmed, category, textToSend, { webSearch });
         setInput('');
-        // Keep file attached so the user can send follow-ups with the same doc
-    }, [input, isBusy, category, textToSend, onSubmit]);
+        // Keep files attached so the user can send follow-ups with the same docs
+    }, [input, isBusy, category, textToSend, onSubmit, webSearch]);
+
+    // Screenshots pasted with Ctrl+V become attachments.
+    const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+        const files = Array.from(e.clipboardData?.files ?? []);
+        if (files.length === 0) return;
+        e.preventDefault();
+        attach(files);
+    }, [attach]);
+
+    const handleDrop = useCallback((e: React.DragEvent) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (e.dataTransfer.files?.length) attach(e.dataTransfer.files);
+    }, [attach]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -79,10 +96,10 @@ const ChatInput = ({
     }, [handleSubmit]);
 
     const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const selected = e.target.files?.[0];
+        const selected = e.target.files ? Array.from(e.target.files) : [];
         // Reset so choosing the same file again (after removing it) still fires onChange.
         e.target.value = '';
-        if (selected) void attach(selected);
+        if (selected.length) attach(selected);
     }, [attach]);
 
     const handleSapConnected = useCallback((connectedSessionId: string) => {
@@ -104,7 +121,7 @@ const ChatInput = ({
                 <div className="text-center animate-slide-up w-full flex flex-col items-center shrink-0">
                     <h1 className="text-2xl font-semibold text-foreground mb-2">Code Generation</h1>
                     <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                        Input your requirements or attach a Functional Spec or data file ({ACCEPTED_LABEL}, max {MAX_FILE_SIZE / 1024 / 1024} MB).
+                        Input your requirements or attach up to {MAX_ATTACHMENTS} files — specs, data ({ACCEPTED_LABEL}, max {MAX_FILE_SIZE / 1024 / 1024} MB) or screenshots (paste with Ctrl+V).
                     </p>
                 </div>
             )}
@@ -124,11 +141,23 @@ const ChatInput = ({
                 </div>
             )}
 
-            <form onSubmit={handleSubmit} className={`w-full shrink-0 ${minimal ? '' : 'animate-slide-up'}`}>
+            <form
+                onSubmit={handleSubmit}
+                onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIsDragging(true); } }}
+                onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragging(false); }}
+                onDrop={handleDrop}
+                className={`w-full shrink-0 ${minimal ? '' : 'animate-slide-up'}`}
+            >
                 <div className={`relative flex flex-col transition-all duration-200 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/25
                     ${minimal ? 'bg-card border-2 border-primary/60 rounded-lg shadow-lg' : 'bg-accent/10 border-2 border-primary/40 rounded-xl shadow-md'}
+                    ${isDragging ? 'border-primary ring-4 ring-primary/30' : ''}
                     ${isLimitReached ? 'opacity-50 pointer-events-none grayscale' : ''}`}
                 >
+                    {isDragging && (
+                        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-primary/10 text-sm font-medium text-primary pointer-events-none">
+                            Drop files to attach (up to {MAX_ATTACHMENTS})
+                        </div>
+                    )}
                     {/* Toolbar */}
                     <div className="flex items-center gap-2 p-2 border-b border-primary/10 bg-muted/10 flex-wrap">
                         <select
@@ -158,32 +187,50 @@ const ChatInput = ({
                             </button>
                         )}
 
+                        <button
+                            type="button"
+                            onClick={() => setWebSearch(v => !v)}
+                            aria-pressed={webSearch}
+                            title={webSearch ? 'Web search on — the AI may look up current information' : 'Let the AI search the web for this message'}
+                            className={`text-xs flex items-center gap-1.5 transition-colors px-2 py-1 rounded border
+                                ${webSearch
+                                    ? 'text-primary border-primary/50 bg-primary/10 hover:bg-primary/20'
+                                    : 'text-muted-foreground border-border hover:text-primary hover:border-primary/40'}`}
+                        >
+                            <Globe className="w-3.5 h-3.5" />
+                            {webSearch ? 'Web search on' : 'Web search'}
+                        </button>
+
                         <input
                             type="file"
+                            multiple
                             accept={ACCEPT_ATTR}
                             ref={fileInputRef}
                             onChange={handleFileChange}
                             className="hidden"
-                            disabled={isUploading}
-                            aria-label={`Attach a ${ACCEPTED_LABEL} file`}
+                            aria-label={`Attach ${ACCEPTED_LABEL} files`}
                         />
                         <button
                             type="button"
-                            disabled={isUploading}
+                            disabled={attachments.length >= MAX_ATTACHMENTS}
                             onClick={() => fileInputRef.current?.click()}
-                            title={`${ACCEPTED_LABEL} · max ${MAX_FILE_SIZE / 1024 / 1024} MB`}
+                            title={`${ACCEPTED_LABEL} · up to ${MAX_ATTACHMENTS} files · max ${MAX_FILE_SIZE / 1024 / 1024} MB each · paste or drop screenshots`}
                             className="text-xs flex items-center gap-1 hover:text-primary transition-colors disabled:opacity-50"
                         >
                             <Paperclip className="w-3.5 h-3.5" />
-                            {isUploading ? 'Reading…' : file ? 'Replace File' : 'Attach File'}
+                            {isUploading ? 'Reading…' : attachments.length ? `Add file (${attachments.length}/${MAX_ATTACHMENTS})` : 'Attach Files'}
                         </button>
-
-                        {file && (
-                            <AttachmentChip file={file} result={result} isUploading={isUploading} onRemove={removeFile} />
-                        )}
                     </div>
 
-                    <AttachmentNotices result={result} />
+                    {attachments.length > 0 && (
+                        <div className="flex items-center gap-2 px-2 py-1.5 border-b border-primary/10 flex-wrap">
+                            {attachments.map(a => (
+                                <AttachmentChip key={a.key} attachment={a} onRemove={() => removeFile(a.key)} />
+                            ))}
+                        </div>
+                    )}
+
+                    <AttachmentNotices attachments={attachments} />
 
                     {/* PII Panel */}
                     <PiiPanel items={piiList} onToggle={togglePii} onSetAll={setAllPii} />
@@ -193,6 +240,7 @@ const ChatInput = ({
                         value={input}
                         onChange={e => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}
+                        onPaste={handlePaste}
                         placeholder={isLimitReached ? 'Chat limit reached…' : (placeholder || 'Type your message here…')}
                         rows={minimal ? 1 : 4}
                         maxLength={MAX_PROMPT_CHARS}

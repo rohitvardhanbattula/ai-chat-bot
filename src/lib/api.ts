@@ -9,7 +9,7 @@
  *   5. logout / 401 on refresh → clear everything
  */
 
-import type { UploadResult } from '@/types/chat';
+import type { UploadResult, ChatSearchResult } from '@/types/chat';
 
 const BASE_URL = '';
 
@@ -268,7 +268,7 @@ export const submitRating = async (
 };
 
 // ── Document upload ───────────────────────────────────────────────────────────
-const UPLOAD_TIMEOUT_MS = 90_000;
+const UPLOAD_TIMEOUT_MS = 12 * 60_000;   // 100 MB workbooks with lakhs of rows: upload + server-side parsing
 
 function uploadErrorMessage(status: number, serverMessage?: string): string {
     if (serverMessage) return serverMessage;
@@ -323,8 +323,49 @@ export const uploadDocument = async (file: File, signal?: AbortSignal): Promise<
     }
 };
 
+// ── Authenticated file download (dataset exports) ─────────────────────────────
+/** Paths the assistant may link to for downloads. Anything else is opened as a normal link. */
+export const isDownloadPath = (href?: string): href is string =>
+    typeof href === 'string' && /^\/odata\/datasets\/files\/[0-9a-f-]{36}$/i.test(href);
+
+function fileNameFromDisposition(header: string | null): string | null {
+    if (!header) return null;
+    const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    if (star) { try { return decodeURIComponent(star[1]); } catch { /* fall through */ } }
+    const plain = /filename="?([^";]+)"?/i.exec(header);
+    return plain ? plain[1] : null;
+}
+
+/**
+ * Download a server-generated file. The auth token lives in memory (not a cookie),
+ * so a plain <a href> would arrive unauthenticated — fetch it, then save the blob.
+ */
+export const downloadFile = async (path: string, fallbackName = 'download.xlsx'): Promise<void> => {
+    if (!isDownloadPath(path)) throw new Error('Invalid download link.');
+    const send = async () => {
+        await ensureValidToken();
+        return fetch(`${BASE_URL}${path}`, { headers: getAuthHeaders() });
+    };
+    let res = await send();
+    if (res.status === 401) { _accessToken = null; res = await send(); }
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(extractErrorMessage(data, `Download failed (${res.status}).`));
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileNameFromDisposition(res.headers.get('content-disposition')) || fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 // ── SSE streaming ─────────────────────────────────────────────────────────────
-type StreamStatus  = 'thinking' | 'chunk' | 'done' | 'error';
+/** 'reset' = discard the partial answer shown so far (the server retries / switches provider). */
+type StreamStatus  = 'thinking' | 'chunk' | 'reset' | 'done' | 'error';
 type StreamCallback = (status: StreamStatus, content?: string) => void;
 
 // The server sends a heartbeat every 15 s, so 90 s of silence means the stream is dead.
@@ -420,6 +461,7 @@ async function consumeSSE(
                             const data = JSON.parse(line.slice(6));
                             if      (data.status === 'thinking') emit('thinking');
                             else if (data.status === 'chunk')    emit('chunk', data.content);
+                            else if (data.status === 'reset')    emit('reset');
                             else if (data.status === 'done')     emit('done');
                             else if (data.status === 'error')    emit('error', data.message);
                         } catch { /* malformed JSON — skip */ }
@@ -442,17 +484,39 @@ async function consumeSSE(
     }
 }
 
+export interface StreamChatOptions {
+    /** Re-answer the last user message (the old answer is replaced). */
+    regenerate?:    boolean;
+    /** Replace this user message (and everything after it) with `prompt`. */
+    editMessageId?: string;
+    /** Let the AI search the web for this message. */
+    webSearch?:     boolean;
+}
+
 export const streamChatMessage = (
     sessionId: string, modelId: string, prompt: string,
     category: string, extractedText: string | null,
-    onUpdate: StreamCallback
-) => consumeSSE('/odata/streamChatMessage', { sessionId, modelId, prompt, category, extractedText }, onUpdate);
+    onUpdate: StreamCallback,
+    options: StreamChatOptions = {}
+) => consumeSSE('/odata/streamChatMessage', { sessionId, modelId, prompt, category, extractedText, ...options }, onUpdate);
 
 export const streamComparison = (
     modelId: string, prompt: string, category: string,
     extractedText: string | null, onUpdate: StreamCallback,
-    connectionId?: string | null
-) => consumeSSE('/odata/streamComparison', { modelId, prompt, category, extractedText, connectionId }, onUpdate);
+    connectionId?: string | null,
+    options: { webSearch?: boolean } = {}
+) => consumeSSE('/odata/streamComparison', { modelId, prompt, category, extractedText, connectionId, ...options }, onUpdate);
+
+// ── Chat search ───────────────────────────────────────────────────────────────
+/** Search titles and message text of the user's chats (server-side, max 50 hits). */
+export const searchChats = async (query: string): Promise<ChatSearchResult[]> => {
+    const data = await apiFetch('/odata/v4/ai/searchChats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query })
+    });
+    return data?.value || [];
+};
 
 // ── SAP connection ────────────────────────────────────────────────────────────
 

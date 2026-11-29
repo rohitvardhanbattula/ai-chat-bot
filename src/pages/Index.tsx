@@ -1,10 +1,10 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession } from '@/types/chat';
+import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult } from '@/types/chat';
 import {
     fetchSessions, createSession, deleteSession, renameSession,
     fetchSessionMessages, streamChatMessage, streamComparison,
     authLogout, getStoredUsername,
-    remapConnection,
+    remapConnection, searchChats,
 } from '@/lib/api';
 import ChatInput from '@/components/ChatInput';
 import ComparisonGrid from '@/components/ComparisonGrid';
@@ -12,10 +12,18 @@ import ActiveChat from '@/components/ActiveChat';
 import Header from '@/components/Header';
 import { useAutoLogout } from '@/hooks/useAutoLogout';
 import { useToast } from '@/components/ui/use-toast';
-import { Plus, MessageSquare, Trash2, Edit2, PanelLeftClose, PanelLeftOpen, Check, X, LogOut } from 'lucide-react';
+import { Plus, MessageSquare, Trash2, Edit2, PanelLeftClose, PanelLeftOpen, Check, X, LogOut, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
+
+/** Marks the matched part of a search snippet. */
+const Highlight = ({ text, query }: { text: string; query: string }) => {
+    if (!query) return <>{text}</>;
+    const i = text.toLowerCase().indexOf(query.toLowerCase());
+    if (i === -1) return <>{text}</>;
+    return <>{text.slice(0, i)}<mark className="bg-primary/25 text-foreground rounded-sm">{text.slice(i, i + query.length)}</mark>{text.slice(i + query.length)}</>;
+};
 
 const Index = () => {
     useAutoLogout(20);
@@ -31,9 +39,52 @@ const Index = () => {
     const [currentPrompt, setCurrentPrompt] = useState('');
     const [responses, setResponses] = useState<ModelResponse[]>([]);
     const [isLoading, setIsLoading] = useState(false);
+    /** An answer is still arriving (isLoading only covers the wait for the first word). */
+    const [isStreaming, setIsStreaming] = useState(false);
     const [extractedText, setExtractedText] = useState<string | null>(null);
     const [showLimitPopup, setShowLimitPopup] = useState(false);
     const pendingStreamsRef = useRef(0);
+    const pendingSendRef = useRef<{ category: string; webSearch: boolean }>({ category: 'general', webSearch: false });
+
+    // ── Smooth streaming ──────────────────────────────────────────────────
+    // Tokens arrive many times per second; buffer them and apply once per frame
+    // so long answers don't re-render React for every single token.
+    const makeChunkBuffer = (apply: (text: string) => void) => {
+        let pending = '';
+        let frame: number | null = null;
+        const flush = () => { frame = null; if (pending) { const t = pending; pending = ''; apply(t); } };
+        return {
+            push(t: string) { pending += t; if (frame === null) frame = requestAnimationFrame(flush); },
+            flush() { if (frame !== null) cancelAnimationFrame(frame); flush(); },
+            drop() { if (frame !== null) cancelAnimationFrame(frame); frame = null; pending = ''; }
+        };
+    };
+
+    // Last category / web-search choice per chat, reused by Regenerate and Edit.
+    const lastSendRef = useRef(new Map<string, { category: string; webSearch: boolean }>());
+
+    // ── Chat search ───────────────────────────────────────────────────────
+    const [searchQuery, setSearchQuery] = useState('');
+    const [searchHits, setSearchHits] = useState<ChatSearchResult[] | null>(null);
+    const [searching, setSearching] = useState(false);
+    useEffect(() => {
+        const q = searchQuery.trim();
+        if (q.length < 2) { setSearchHits(null); setSearching(false); return; }
+        setSearching(true);
+        let cancelled = false;
+        const t = setTimeout(async () => {
+            try {
+                const hits = await searchChats(q);
+                if (!cancelled) setSearchHits(hits);
+            } catch (err) {
+                console.error('[Index] searchChats:', err);
+                if (!cancelled) setSearchHits([]);
+            } finally {
+                if (!cancelled) setSearching(false);
+            }
+        }, 300);
+        return () => { cancelled = true; clearTimeout(t); };
+    }, [searchQuery]);
 
     // ── SAP connection state ───────────────────────────────────────────────
     // tempConnectionId: a client-generated UUID used when the user connects to
@@ -189,8 +240,9 @@ const Index = () => {
 
     // ── Initial prompt (comparison screen) ───────────────────────────────
     const handleInitialPrompt = useCallback((
-        prompt: string, category: string, incomingText: string | null
+        prompt: string, category: string, incomingText: string | null, options: SendOptions = {}
     ) => {
+        pendingSendRef.current = { category, webSearch: !!options.webSearch };
         setCurrentPrompt(prompt);
         setExtractedText(incomingText);
         setAppState('comparison');
@@ -206,15 +258,21 @@ const Index = () => {
         };
 
         models.forEach(modelId => {
+            const setText = (update: (t: string) => string, streaming = true) => setResponses(prev => {
+                const exists = prev.find(r => r.modelId === modelId);
+                if (exists) return prev.map(r => r.modelId === modelId ? { ...r, content: update(r.content), streaming } : r);
+                return [...prev, { modelId, content: update(''), latency: 0, error: '', streaming }];
+            });
+            const buffer = makeChunkBuffer(text => setText(t => t + text));
             streamComparison(modelId, prompt, category, incomingText, (status, content) => {
                 if (status === 'chunk' && content) {
                     setIsLoading(false);
-                    setResponses(prev => {
-                        const exists = prev.find(r => r.modelId === modelId);
-                        if (exists) return prev.map(r => r.modelId === modelId ? { ...r, content: r.content + content } : r);
-                        return [...prev, { modelId, content, latency: 0, error: '' }];
-                    });
+                    buffer.push(content);
+                } else if (status === 'reset') {
+                    buffer.drop();
+                    setText(() => '');
                 } else if (status === 'error') {
+                    buffer.drop();
                     const errContent = content || 'model is not available at the moment';
                     setResponses(prev => {
                         const exists = prev.find(r => r.modelId === modelId);
@@ -223,9 +281,11 @@ const Index = () => {
                     });
                     checkDone();
                 } else if (status === 'done') {
+                    buffer.flush();
+                    setText(t => t, false);
                     checkDone();
                 }
-            }, tempConnectionId);
+            }, tempConnectionId, { webSearch: options.webSearch });
         });
     }, [tempConnectionId]);
 
@@ -271,6 +331,7 @@ const Index = () => {
             }
 
             setSessions(prev => [{ ...newSession, messages: initialMessages }, ...prev]);
+            lastSendRef.current.set(newSession.ID, pendingSendRef.current);
             setActiveSessionId(newSession.ID);
             setAppState('active-chat');
         } catch (err: any) {
@@ -283,58 +344,63 @@ const Index = () => {
         }
     }, [responses, currentPrompt, extractedText, tempConnectionId, refreshTempId]);
     // ── Chat message handler ──────────────────────────────────────────────
-    const handleChatMessage = useCallback(async (
-        prompt: string, category: string, currentExtractedText: string | null
+
+    /** Stream an answer into the active chat. `baseMessages` = what the chat shows before the answer. */
+    const runChatStream = useCallback(async (
+        sessionId: string, model: ModelId, baseMessages: ChatMessage[],
+        prompt: string, category: string, currentExtractedText: string | null,
+        options: { regenerate?: boolean; editMessageId?: string; webSearch?: boolean }
     ) => {
-        if (!activeSessionId || !activeSession?.selectedModel) return;
-
-        const userMsg: ChatMessage = {
-            role: 'user', content: prompt,
-            modelId: activeSession.selectedModel,
-            createdAt: new Date().toISOString(), timestamp: undefined
-        };
-
-        setSessions(prev => prev.map(s =>
-            s.ID === activeSessionId ? { ...s, messages: [...(s.messages || []), userMsg] } : s
-        ));
+        setSessions(prev => prev.map(s => (s.ID === sessionId ? { ...s, messages: baseMessages } : s)));
         setIsLoading(true);
+        setIsStreaming(true);
+
+        const setAssistantText = (update: (prevText: string) => string) => {
+            setSessions(prev => prev.map(s => {
+                if (s.ID !== sessionId) return s;
+                const msgs = [...(s.messages || [])];
+                const lastMsg = msgs[msgs.length - 1];
+                if (lastMsg?.role === 'assistant' && !lastMsg.ID) {
+                    return { ...s, messages: [...msgs.slice(0, -1), { ...lastMsg, content: update(lastMsg.content) }] };
+                }
+                const newMsg: ChatMessage = {
+                    role: 'assistant', content: update(''), modelId: model,
+                    createdAt: new Date().toISOString(), timestamp: undefined
+                };
+                return { ...s, messages: [...msgs, newMsg] };
+            }));
+        };
+        const buffer = makeChunkBuffer(text => setAssistantText(prevText => prevText + text));
 
         await streamChatMessage(
-            activeSessionId, activeSession.selectedModel,
-            prompt, category, currentExtractedText,
+            sessionId, model, prompt, category, currentExtractedText,
             (status, content) => {
                 if (status === 'thinking') {
                     setIsLoading(true);
                 } else if (status === 'chunk' && content) {
                     setIsLoading(false);
-                    setSessions(prev => prev.map(s => {
-                        if (s.ID !== activeSessionId) return s;
-                        const msgs = [...(s.messages || [])];
-                        const lastMsg = msgs[msgs.length - 1];
-                        if (lastMsg?.role === 'assistant') {
-                            return { ...s, messages: [...msgs.slice(0, -1), { ...lastMsg, content: lastMsg.content + content }] };
-                        }
-                        const newMsg: ChatMessage = {
-                            role: 'assistant', content,
-                            modelId: activeSession.selectedModel,
-                            createdAt: new Date().toISOString(), timestamp: undefined
-                        };
-                        return { ...s, messages: [...msgs, newMsg] };
-                    }));
+                    buffer.push(content);
+                } else if (status === 'reset') {
+                    buffer.drop();
+                    setAssistantText(() => '');
                 } else if (status === 'done') {
+                    buffer.flush();
                     setIsLoading(false);
+                    setIsStreaming(false);
                     (async () => {
                         try {
-                            const messages = await fetchSessionMessages(activeSessionId);
+                            const messages = await fetchSessionMessages(sessionId);
                             setSessions(prev => prev.map(s =>
-                                s.ID === activeSessionId ? { ...s, messages: messages || [] } : s
+                                s.ID === sessionId ? { ...s, messages: messages || [] } : s
                             ));
                         } catch (err) {
                             console.error('[Index] refetch messages after stream:', err);
                         }
                     })();
                 } else if (status === 'error') {
+                    buffer.drop();
                     setIsLoading(false);
+                    setIsStreaming(false);
                     // Detect the prompt-limit error from the backend and show a
                     // dedicated popup instead of a generic error message in chat.
                     const isLimitError = content?.includes('Maximum prompt limit') ||
@@ -343,18 +409,51 @@ const Index = () => {
                         setShowLimitPopup(true);
                         return;
                     }
-                    const errMsg: ChatMessage = {
-                        role: 'assistant', content: content || 'An error occurred. Please try again.',
-                        modelId: activeSession.selectedModel,
-                        createdAt: new Date().toISOString(), timestamp: undefined
-                    };
-                    setSessions(prev => prev.map(s =>
-                        s.ID === activeSessionId ? { ...s, messages: [...(s.messages || []), errMsg] } : s
-                    ));
+                    setAssistantText(() => content || 'An error occurred. Please try again.');
                 }
-            }
+            },
+            options
         );
-    }, [activeSessionId, activeSession]);
+    }, []);
+
+    // ── Chat message handler ──────────────────────────────────────────────
+    const handleChatMessage = useCallback(async (
+        prompt: string, category: string, currentExtractedText: string | null, options: SendOptions = {}
+    ) => {
+        if (!activeSessionId || !activeSession?.selectedModel || isStreaming) return;
+        lastSendRef.current.set(activeSessionId, { category, webSearch: !!options.webSearch });
+        const userMsg: ChatMessage = {
+            role: 'user', content: prompt,
+            modelId: activeSession.selectedModel,
+            createdAt: new Date().toISOString(), timestamp: undefined
+        };
+        await runChatStream(activeSessionId, activeSession.selectedModel, [...(activeSession.messages || []), userMsg],
+            prompt, category, currentExtractedText, { webSearch: options.webSearch });
+    }, [activeSessionId, activeSession, isStreaming, runChatStream]);
+
+    // ── Regenerate the last answer ────────────────────────────────────────
+    const handleRegenerate = useCallback(async () => {
+        if (!activeSessionId || !activeSession?.selectedModel || isLoading || isStreaming) return;
+        const msgs = activeSession.messages || [];
+        let lastUser = -1;
+        for (let k = msgs.length - 1; k >= 0; k--) if (msgs[k].role === 'user') { lastUser = k; break; }
+        if (lastUser === -1) return;
+        const last = lastSendRef.current.get(activeSessionId) || { category: 'general', webSearch: false };
+        await runChatStream(activeSessionId, activeSession.selectedModel, msgs.slice(0, lastUser + 1),
+            '', last.category, null, { regenerate: true, webSearch: last.webSearch });
+    }, [activeSessionId, activeSession, isLoading, isStreaming, runChatStream]);
+
+    // ── Edit a sent message and answer again ──────────────────────────────
+    const handleEditMessage = useCallback(async (messageId: string, newPrompt: string) => {
+        if (!activeSessionId || !activeSession?.selectedModel || isLoading || isStreaming) return;
+        const msgs = activeSession.messages || [];
+        const idx = msgs.findIndex(m => m.ID === messageId);
+        if (idx === -1) return;
+        const last = lastSendRef.current.get(activeSessionId) || { category: 'general', webSearch: false };
+        const edited: ChatMessage = { ...msgs[idx], ID: undefined, content: newPrompt, createdAt: new Date().toISOString() };
+        await runChatStream(activeSessionId, activeSession.selectedModel, [...msgs.slice(0, idx), edited],
+            newPrompt, last.category, null, { editMessageId: messageId, webSearch: last.webSearch });
+    }, [activeSessionId, activeSession, isLoading, isStreaming, runChatStream]);
 
     return (
         <div className="flex flex-col h-screen w-full bg-background overflow-hidden font-sans">
@@ -397,12 +496,52 @@ const Index = () => {
                     </div>
 
                     <div className="px-3 pb-2 shrink-0">
+                        <div className="relative mb-3">
+                            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                            <input
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                onKeyDown={e => e.key === 'Escape' && setSearchQuery('')}
+                                placeholder="Search chats…"
+                                aria-label="Search chats"
+                                className="w-full bg-background text-foreground border border-border rounded-md pl-8 pr-7 py-1.5 text-xs outline-none focus:border-primary"
+                            />
+                            {searchQuery && (
+                                <button onClick={() => setSearchQuery('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            )}
+                        </div>
                         <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-2">
-                            Recent Sessions
+                            {searchHits !== null || searching ? 'Search results' : 'Recent Sessions'}
                         </h3>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto px-2 space-y-0.5 pb-4">
+                    {(searchHits !== null || searching) && (
+                        <div className="flex-1 overflow-y-auto px-2 space-y-1 pb-4">
+                            {searching && <p className="text-xs text-muted-foreground px-3 py-2">Searching…</p>}
+                            {!searching && searchHits?.length === 0 && (
+                                <p className="text-xs text-muted-foreground px-3 py-4 text-center">No chats match "{searchQuery.trim()}".</p>
+                            )}
+                            {!searching && searchHits?.map((hit, k) => (
+                                <button
+                                    key={`${hit.sessionId}-${hit.messageId ?? 'title'}-${k}`}
+                                    onClick={() => { handleSelectSession(hit.sessionId); }}
+                                    className={`w-full text-left px-3 py-2 rounded-md transition-colors hover:bg-muted/60 ${activeSessionId === hit.sessionId ? 'bg-muted' : ''}`}
+                                >
+                                    <span className="block truncate text-xs font-medium text-foreground">{hit.title || 'Untitled chat'}</span>
+                                    {hit.snippet && (
+                                        <span className="block text-[11px] text-muted-foreground line-clamp-2">
+                                            <span className="uppercase text-[9px] mr-1">{hit.role === 'user' ? 'You' : 'AI'}:</span>
+                                            <Highlight text={hit.snippet} query={searchQuery.trim()} />
+                                        </span>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className={`flex-1 overflow-y-auto px-2 space-y-0.5 pb-4 ${searchHits !== null || searching ? 'hidden' : ''}`}>
                         {sessions.length === 0 && (
                             <p className="text-xs text-muted-foreground px-3 py-4 text-center">
                                 No sessions yet. Start a new workspace!
@@ -521,8 +660,12 @@ const Index = () => {
                                         timestamp: m.timestamp || new Date(m.createdAt || Date.now())
                                     }))}
                                     onSendMessage={handleChatMessage}
+                                    onRegenerate={handleRegenerate}
+                                    onEditMessage={handleEditMessage}
+                                    title={activeSession.title}
                                     onBack={handleNewChatWithRefresh}
                                     isLoading={isLoading}
+                                    isStreaming={isStreaming}
                                     isSapConnected={connectedSessionIds.has(activeSession.ID)}
                                     onSapConnected={handleSapConnected}
                                     onSapDisconnected={handleSapDisconnected}
