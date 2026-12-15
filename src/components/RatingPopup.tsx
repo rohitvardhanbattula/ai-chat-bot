@@ -7,7 +7,7 @@ import { useToast } from "@/components/ui/use-toast";
 
 const CATEGORIES = ["Reports", "Forms", "Interfaces", "Workflow", "Enhancements", "CDS views", "RAP", "CAP", "BTP", "CPI", "General ABAP"];
 
-export default function RatingPopup({ isOpen, onClose, modelId }: { isOpen: boolean, onClose: () => void, modelId: string }) {
+export default function RatingPopup({ isOpen, onClose, modelId, messageId }: { isOpen: boolean, onClose: () => void, modelId: string, messageId?: string }) {
     const [rating, setRating] = useState(0);
     const [category, setCategory] = useState('');
     const { toast } = useToast();
@@ -15,7 +15,7 @@ export default function RatingPopup({ isOpen, onClose, modelId }: { isOpen: bool
     const handleSubmit = async () => {
         const userId = getUserId() || 'anonymous';
         try {
-            await submitRating(userId, modelId, category, rating);
+            await submitRating(userId, modelId, category, rating, messageId);
             toast({ title: "Feedback Submitted", description: "Thank you for rating this response!" });
             onClose();
         } catch (e) {

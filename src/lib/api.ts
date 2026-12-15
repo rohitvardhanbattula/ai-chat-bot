@@ -258,12 +258,12 @@ export const renameSession = async (sessionId: string, title: string) => {
 
 // ── Ratings ───────────────────────────────────────────────────────────────────
 export const submitRating = async (
-    userId: string, modelId: string, category: string, rating: number
+    userId: string, modelId: string, category: string, rating: number, messageId?: string
 ) => {
     await apiFetch('/odata/v4/ai/submitRating', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ userId, modelId, category, rating })
+        body:    JSON.stringify({ userId, modelId, category, rating, ...(messageId ? { messageId } : {}) })
     });
 };
 

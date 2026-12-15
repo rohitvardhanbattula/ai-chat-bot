@@ -55,7 +55,7 @@ const ActiveChat = ({
   const isBusy = isLoading || isStreaming;
   const model = MODELS[modelId];
   const bottomRef = useRef<HTMLDivElement>(null);
-  const [ratingModal, setRatingModal] = useState({ isOpen: false, modelId: '' });
+  const [ratingModal, setRatingModal] = useState<{ isOpen: boolean; modelId: string; messageId?: string }>({ isOpen: false, modelId: '' });
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
@@ -394,7 +394,7 @@ const ActiveChat = ({
                 {msg.role === "assistant" ? (
                   <div className="flex items-center gap-4">
                     <button
-                      onClick={() => setRatingModal({ isOpen: true, modelId: modelId })}
+                      onClick={() => setRatingModal({ isOpen: true, modelId: modelId, messageId: msg.ID })}
                       className="text-[10px] text-blue-500 hover:text-blue-700 flex items-center gap-1 transition-colors"
                     >
                       <Star className="w-3 h-3" /> Rate Response
@@ -486,6 +486,7 @@ const ActiveChat = ({
           isOpen={ratingModal.isOpen}
           onClose={() => setRatingModal({ isOpen: false, modelId: '' })}
           modelId={ratingModal.modelId}
+          messageId={ratingModal.messageId}
         />
       )}
     </div>
