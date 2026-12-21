@@ -64,7 +64,7 @@ const ModelCard = ({ modelId, response, isLoading, onAccept, displayName }: any)
                         )}
                         {/* Green/Outline Badge for No Errors */}
                         {hasAbapLint && errorCount === 0 && (
-                            <Badge variant="outline" className="text-xs bg-green-50 text-green-700 border-green-200 font-bold">
+                            <Badge variant="outline" className="text-xs bg-pass/10 text-pass border-pass/40 font-bold">
                                 0 ABAP Errors
                             </Badge>
                         )}
@@ -96,10 +96,10 @@ const ModelCard = ({ modelId, response, isLoading, onAccept, displayName }: any)
                     ) : (
                         <div className="flex flex-col">
                             <StepTrail steps={response.steps} live={!!response.streaming} />
-                            <div className="text-sm prose prose-sm dark:prose-invert max-w-none">
+                            <div className="chat-text prose prose-sm dark:prose-invert max-w-none">
                                 <MarkdownRenderer content={displayContent} />
                             </div>
-                            {verification && <VerificationBar verification={verification} />}
+                            {verification && <VerificationBar verification={verification} animate={!!response.steps?.length} />}
                             <div className="flex justify-end mt-4 pt-2 border-t border-border/50">
                                 <Button 
                                     variant="ghost" 

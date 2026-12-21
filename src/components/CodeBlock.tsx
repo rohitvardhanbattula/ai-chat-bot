@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
+import CodeHighlighter from "./CodeHighlighter";
 import { Check, Copy } from "lucide-react";
 
 interface CodeBlockProps {
@@ -29,21 +28,9 @@ const CodeBlock = ({ language, value }: CodeBlockProps) => {
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <SyntaxHighlighter
-        language={language === "cds" ? "sql" : language}
-        style={vscDarkPlus}
-        customStyle={{
-          margin: 0,
-          borderRadius: 0,
-          background: "hsl(216, 48%, 6%)",
-          fontSize: "0.8rem",
-          lineHeight: "1.5",
-        }}
-        showLineNumbers
-        lineNumberStyle={{ color: "hsl(215, 12%, 30%)", fontSize: "0.7rem" }}
-      >
-        {value}
-      </SyntaxHighlighter>
+      <div className="bg-code">
+        <CodeHighlighter language={language}>{value}</CodeHighlighter>
+      </div>
     </div>
   );
 };

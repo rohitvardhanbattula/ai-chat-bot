@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import CodeHighlighter from './CodeHighlighter';
 import { Check, Copy, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -164,10 +163,7 @@ export default function SnippetLibrary({ open, onOpenChange }: { open: boolean; 
                                     </div>
                                 </div>
                                 <div className="flex-1 min-h-0 overflow-auto rounded-md border border-border bg-code">
-                                    <SyntaxHighlighter language="abap" style={vscDarkPlus} showLineNumbers
-                                        customStyle={{ margin: 0, background: 'transparent', fontSize: '0.8rem' }}>
-                                        {selected.source}
-                                    </SyntaxHighlighter>
+                                    <CodeHighlighter language="abap">{selected.source}</CodeHighlighter>
                                 </div>
                             </>
                         ) : <p className="text-sm text-muted-foreground p-2">Select a snippet to see its code.</p>}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { rememberSystem } from '@/lib/sapSystems';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -82,6 +83,8 @@ export function SAPConnectionModal({
     setLoading(true);
     try {
       await establishConnection(sessionId, formData);
+      // For the system bar (never the password).
+      rememberSystem(sessionId, { destinationName: formData.destinationName, user: formData.user, client: formData.client, language: formData.language });
       toast({
         title: 'Connection Successful',
         description: 'Secure SAP session established in memory.'

@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { Building2, Search } from 'lucide-react';
 import { openCommandPalette, openLeaderboard, openLibrary } from '@/lib/commands';
+import { openAppearance } from '@/lib/appearance';
+import { openTour } from './OnboardingTour';
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authLogout, getStoredUsername } from '@/lib/api';
@@ -32,6 +34,7 @@ const Header = () => {
             <button
                 type="button"
                 onClick={openCommandPalette}
+                data-tour="search"
                 className="hidden sm:flex items-center gap-2 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:border-primary/50 w-72"
             >
                 <Search className="w-3.5 h-3.5" />
@@ -47,8 +50,10 @@ const Header = () => {
                     </Avatar>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                    <DropdownMenuItem className="cursor-pointer" onClick={openAppearance}>Appearance</DropdownMenuItem>
                     <DropdownMenuItem className="cursor-pointer" onClick={openLibrary}>Snippet library</DropdownMenuItem>
                     <DropdownMenuItem className="cursor-pointer" onClick={openLeaderboard}>Model leaderboard</DropdownMenuItem>
+                    <DropdownMenuItem className="cursor-pointer" onClick={openTour}>Show the tour</DropdownMenuItem>
                     {isAdmin && <DropdownMenuItem className="cursor-pointer" onClick={() => { window.location.href = '/admin'; }}>Admin dashboard</DropdownMenuItem>}
                     <DropdownMenuItem className="cursor-pointer text-fail" onClick={handleLogout}>
                         Sign out

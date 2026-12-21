@@ -62,6 +62,76 @@
 }
 
 @layer base {
+  /* ── Light: paper-white workspace. Accent is a deeper amber so text and links stay readable. ── */
+  [data-theme="light"] {
+    --background: 216 33% 97%;
+    --foreground: 216 45% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 216 45% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 216 45% 12%;
+    --primary: 32 88% 36%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 216 30% 93%;
+    --secondary-foreground: 216 45% 12%;
+    --muted: 216 30% 94%;
+    --muted-foreground: 216 15% 38%;
+    --accent: 216 30% 92%;
+    --accent-foreground: 216 45% 12%;
+    --destructive: 355 65% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 216 22% 85%;
+    --input: 216 22% 80%;
+    --ring: 32 88% 36%;
+    --sidebar-background: 216 33% 95%;
+    --sidebar-foreground: 216 15% 38%;
+    --sidebar-border: 216 22% 85%;
+    --surface: 0 0% 100%;
+    --surface-hover: 216 30% 94%;
+    --code-bg: 216 30% 96%;
+    --pass: 158 62% 30%;
+    --fail: 355 65% 45%;
+    --unverified: 215 15% 42%;
+  }
+
+  /* ── High contrast: black, white and yellow; for accessibility and bright rooms. ── */
+  [data-theme="contrast"] {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 4%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 6%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 52 100% 55%;
+    --primary-foreground: 0 0% 0%;
+    --secondary: 0 0% 14%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 0 0% 12%;
+    --muted-foreground: 0 0% 86%;
+    --accent: 0 0% 16%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 100% 62%;
+    --destructive-foreground: 0 0% 0%;
+    --border: 0 0% 62%;
+    --input: 0 0% 70%;
+    --ring: 52 100% 55%;
+    --sidebar-background: 0 0% 0%;
+    --sidebar-foreground: 0 0% 86%;
+    --sidebar-border: 0 0% 62%;
+    --surface: 0 0% 4%;
+    --surface-hover: 0 0% 12%;
+    --code-bg: 0 0% 0%;
+    --pass: 140 80% 58%;
+    --fail: 0 100% 70%;
+    --unverified: 0 0% 80%;
+  }
+
+  /* Density: compact scales the rem-based layout down a step. */
+  html[data-density="compact"] { font-size: 14.5px; }
+
+}
+
+@layer base {
   * {
     @apply border-border;
   }
@@ -95,6 +165,8 @@
   .text-fail { color: hsl(var(--fail)); }
   .text-unverified { color: hsl(var(--unverified)); }
   .bg-code { background: hsl(var(--code-bg)); }
+  /* Chat text size (Appearance → Chat text); utilities layer so it wins over .prose */
+  .chat-text { font-size: calc(0.875rem * var(--chat-scale, 1)); }
   
   /* Removed .glass, .glow-primary, and .glow-accent */
 }

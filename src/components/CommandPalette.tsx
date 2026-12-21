@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { BookMarked, FileText, MessageSquare, Plus, Search, TerminalSquare, Trophy } from 'lucide-react';
+import { BookMarked, Compass, FileText, MessageSquare, Palette, Plus, Search, TerminalSquare, Trophy } from 'lucide-react';
+import { openAppearance, saveAppearance } from '@/lib/appearance';
+import { openTour } from './OnboardingTour';
 import {
     CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from '@/components/ui/command';
@@ -69,6 +71,19 @@ export default function CommandPalette({ open, onOpenChange, sessions, onSelectS
                     <CommandItem value="model leaderboard arena ranking" onSelect={() => run(openLeaderboard)}>
                         <Trophy className="mr-2" /> Model leaderboard
                     </CommandItem>
+                    <CommandItem value="appearance theme density text size settings" onSelect={() => run(openAppearance)}>
+                        <Palette className="mr-2" /> Appearance
+                    </CommandItem>
+                    <CommandItem value="tour help onboarding" onSelect={() => run(openTour)}>
+                        <Compass className="mr-2" /> Show the tour
+                    </CommandItem>
+                </CommandGroup>
+                <CommandGroup heading="Theme">
+                    {([['navy', 'Dark navy'], ['light', 'Light'], ['contrast', 'High contrast'], ['system', 'Match my computer']] as const).map(([id, label]) => (
+                        <CommandItem key={id} value={`theme ${label}`} onSelect={() => run(() => saveAppearance({ theme: id }))}>
+                            <Palette className="mr-2" /> Theme: {label}
+                        </CommandItem>
+                    ))}
                 </CommandGroup>
                 <CommandGroup heading="Start with a command">
                     {SLASH_COMMANDS.map(c => (

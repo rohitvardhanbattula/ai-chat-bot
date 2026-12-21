@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import CodeHighlighter from './CodeHighlighter';
 import { diffLines } from 'diff';
 import { BookmarkPlus, Check, Copy, Download, FileArchive, GitCompare, PackageOpen, X } from 'lucide-react';
 import { SaveSnippetDialog } from './SnippetLibrary';
@@ -20,17 +19,13 @@ interface CodePanelProps {
     onClose: () => void;
 }
 
-const highlighterStyle = {
-    margin: 0, borderRadius: 0, background: 'transparent',
-    fontSize: '0.8rem', lineHeight: '1.55', padding: '0.75rem 0',
-};
 
 function DiffView({ before, after }: { before: string; after: string }) {
     const parts = useMemo(() => diffLines(before, after), [before, after]);
     const added = parts.filter(p => p.added).reduce((n, p) => n + (p.count || 0), 0);
     const removed = parts.filter(p => p.removed).reduce((n, p) => n + (p.count || 0), 0);
     return (
-        <div className="font-mono text-[0.8rem] leading-[1.55] py-3">
+        <div className="font-mono leading-[1.55] py-3" style={{ fontSize: 'var(--code-size, 0.8rem)' }}>
             <p className="px-4 pb-2 text-xs text-muted-foreground font-sans">
                 <span className="text-pass">{added} line{added === 1 ? '' : 's'} added</span>,{' '}
                 <span className="text-fail">{removed} removed</span> compared with the previous answer
@@ -149,13 +144,13 @@ export default function CodePanel({ objects, previous, verification, caption, on
                 ))}
             </nav>
 
-            <div className="flex items-center justify-between gap-2 px-4 py-1.5 text-xs border-b border-border/60">
+            <div className="flex items-center justify-between gap-2 px-4 py-1.5 text-xs border-b border-border/60 whitespace-nowrap">
                 <span className="font-mono text-muted-foreground truncate">{fileNameFor(active)}</span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5 shrink-0">
                     {canDiff && (
-                        <button type="button" onClick={() => setShowDiff(v => !v)} aria-pressed={showDiff}
+                        <button type="button" onClick={() => setShowDiff(v => !v)} aria-pressed={showDiff} title="Compare with the previous answer"
                             className={`flex items-center gap-1 rounded px-2 py-1 ${showDiff ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground'}`}>
-                            <GitCompare className="w-3.5 h-3.5" /> Compare with previous
+                            <GitCompare className="w-3.5 h-3.5" /> Compare
                         </button>
                     )}
                     <button type="button" onClick={copy} className="flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:text-foreground">
@@ -165,9 +160,9 @@ export default function CodePanel({ objects, previous, verification, caption, on
                         className="flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:text-foreground">
                         <Download className="w-3.5 h-3.5" /> Download
                     </button>
-                    <button type="button" onClick={() => setSaving(active)}
+                    <button type="button" onClick={() => setSaving(active)} title="Save to the snippet library"
                         className="flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:text-foreground">
-                        <BookmarkPlus className="w-3.5 h-3.5" /> Save to library
+                        <BookmarkPlus className="w-3.5 h-3.5" /> Save
                     </button>
                 </div>
             </div>
@@ -176,15 +171,7 @@ export default function CodePanel({ objects, previous, verification, caption, on
                 {showDiff && prev ? (
                     <DiffView before={prev.source} after={active.source} />
                 ) : (
-                    <SyntaxHighlighter
-                        language="abap"
-                        style={vscDarkPlus}
-                        customStyle={highlighterStyle}
-                        showLineNumbers
-                        lineNumberStyle={{ color: 'hsl(215 20% 38%)', fontSize: '0.7rem', minWidth: '2.75em' }}
-                    >
-                        {active.source}
-                    </SyntaxHighlighter>
+                    <CodeHighlighter language="abap">{active.source}</CodeHighlighter>
                 )}
             </div>
             <SaveSnippetDialog object={saving} onClose={() => setSaving(null)} />

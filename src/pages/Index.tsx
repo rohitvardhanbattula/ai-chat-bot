@@ -5,6 +5,11 @@ import { PALETTE_EVENT, LEADERBOARD_EVENT, LIBRARY_EVENT, WIZARD_EVENT } from '@
 import LeaderboardDialog from '@/components/LeaderboardDialog';
 import SnippetLibrary from '@/components/SnippetLibrary';
 import SpecWizard from '@/components/SpecWizard';
+import AppearanceDialog from '@/components/AppearanceDialog';
+import OnboardingTour from '@/components/OnboardingTour';
+import SapSystemBar from '@/components/SapSystemBar';
+import { OPEN_APPEARANCE_EVENT } from '@/lib/appearance';
+import { moveSystem } from '@/lib/sapSystems';
 import {
     fetchSessions, createSession, deleteSession, renameSession,
     fetchSessionMessages, streamChatMessage, streamComparison,
@@ -52,6 +57,12 @@ const Index = () => {
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [leaderboardOpen, setLeaderboardOpen] = useState(false);
     const [libraryOpen, setLibraryOpen] = useState(false);
+    const [appearanceOpen, setAppearanceOpen] = useState(false);
+    useEffect(() => {
+        const on = () => setAppearanceOpen(true);
+        window.addEventListener(OPEN_APPEARANCE_EVENT, on);
+        return () => window.removeEventListener(OPEN_APPEARANCE_EVENT, on);
+    }, []);
     const [wizard, setWizard] = useState<{ open: boolean; spec?: string }>({ open: false });
 
     useEffect(() => {
@@ -376,6 +387,7 @@ const Index = () => {
             if (currentTempId) {
                 try {
                     const result = await remapConnection(currentTempId, newSession.ID);
+                    moveSystem(currentTempId, newSession.ID);
                     // remapConnection resolves 'no-op: tempId had no active session' on a
                     // no-op instead of throwing — only mark connected if it actually remapped.
                     if (!result?.startsWith('no-op')) {
@@ -577,6 +589,8 @@ const Index = () => {
             </Dialog>
             <Header />
             <LeaderboardDialog open={leaderboardOpen} onOpenChange={setLeaderboardOpen} />
+            <AppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
+            <OnboardingTour autoStart={appState === 'input'} />
             <SnippetLibrary open={libraryOpen} onOpenChange={setLibraryOpen} />
             <SpecWizard open={wizard.open} initialSpec={wizard.spec} onOpenChange={o => setWizard(w => ({ ...w, open: o }))} />
             <CommandPalette
@@ -681,8 +695,8 @@ const Index = () => {
                                             maxLength={100}
                                             className="flex-1 min-w-0 bg-background text-foreground border border-border rounded-sm px-2 py-1 text-xs outline-none"
                                         />
-                                        <button onClick={e => saveRename(e, session.ID)} className="text-green-500 hover:text-green-400 p-0.5 shrink-0"><Check className="w-3.5 h-3.5" /></button>
-                                        <button onClick={cancelRename} className="text-destructive hover:text-red-400 p-0.5 shrink-0"><X className="w-3.5 h-3.5" /></button>
+                                        <button onClick={e => saveRename(e, session.ID)} className="text-pass hover:text-pass p-0.5 shrink-0"><Check className="w-3.5 h-3.5" /></button>
+                                        <button onClick={cancelRename} className="text-destructive hover:text-fail p-0.5 shrink-0"><X className="w-3.5 h-3.5" /></button>
                                     </div>
                                 ) : (
                                     <>
@@ -691,7 +705,7 @@ const Index = () => {
                                             <span className="truncate text-xs">{session.title}</span>
                                             {/* Green dot for sessions with an active SAP connection */}
                                             {connectedSessionIds.has(session.ID) && (
-                                                <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" title="SAP Connected" />
+                                                <span className="w-1.5 h-1.5 rounded-full bg-pass shrink-0" title="SAP Connected" />
                                             )}
                                         </div>
                                         <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1">
@@ -735,14 +749,18 @@ const Index = () => {
 
                     <div className="flex-1 overflow-hidden relative">
                         {appState === 'input' && (
-                            <div className="h-full flex flex-col p-4 sm:p-8 overflow-y-auto">
-                                <div className="m-auto w-full">
+                            <div className="h-full flex flex-col overflow-y-auto">
+                                <SapSystemBar connectionId={tempConnectionId} connected={!!tempConnectionId} />
+                                <div className="m-auto w-full p-4 sm:p-8">
                                     <ChatInput
                                         onSubmit={handleInitialPrompt}
                                         isLoading={isLoading}
                                         sapSessionId={tempIdRef.current}
                                         isSapConnected={!!tempConnectionId}
                                         onSapConnected={handleSapConnected}
+                                        recentChats={sessions}
+                                        onOpenChat={handleSelectSession}
+                                        userName={getStoredUsername()}
                                     />
                                 </div>
                             </div>

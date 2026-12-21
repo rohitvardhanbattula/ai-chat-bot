@@ -31,7 +31,32 @@ interface ChatInputProps {
      * can record the connected state and the ID that was used.
      */
     onSapConnected?: (sessionId: string) => void;
+    /** Start screen only: recent chats for "Continue where you left off". */
+    recentChats?: { ID: string; title: string; createdAt?: string; modifiedAt?: string }[];
+    onOpenChat?: (id: string) => void;
+    /** Start screen only: shown in the greeting. */
+    userName?: string | null;
 }
+
+/** "rohit.battula@answerthink.com" → "Rohit" */
+const firstName = (u?: string | null) => {
+    const local = String(u || '').split('@')[0].split(/[._-]/)[0];
+    return local ? local.charAt(0).toUpperCase() + local.slice(1) : '';
+};
+const greeting = () => {
+    const h = new Date().getHours();
+    return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+const ago = (iso?: string) => {
+    if (!iso) return '';
+    const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (!Number.isFinite(m) || m < 0) return '';
+    if (m < 60) return m <= 1 ? 'just now' : `${m} min ago`;
+    const h = Math.round(m / 60);
+    if (h < 24) return `${h} h ago`;
+    const d = Math.round(h / 24);
+    return d === 1 ? 'yesterday' : `${d} days ago`;
+};
 
 /** Start screen: what people come here to do, grouped by intent. Each fills the message box. */
 const START_GROUPS: { title: string; items: { icon: typeof Boxes; label: string; hint: string; cmd: string }[] }[] = [
@@ -74,6 +99,9 @@ const ChatInput = ({
     sapSessionId,
     isSapConnected = false,
     onSapConnected,
+    recentChats = [],
+    onOpenChat,
+    userName,
 }: ChatInputProps) => {
     const [input,          setInput]         = useState('');
     const [category,       setCategory]      = useState<string>(CATEGORIES[0]);
@@ -233,7 +261,7 @@ const ChatInput = ({
     const SapStatusDot = () => (
         <span
             title={isSapConnected ? 'SAP Connected' : 'SAP Not Connected'}
-            className={`inline-block w-2 h-2 rounded-full shrink-0 ${isSapConnected ? 'bg-green-500' : 'bg-muted-foreground/40'}`}
+            className={`inline-block w-2 h-2 rounded-full shrink-0 ${isSapConnected ? 'bg-pass' : 'bg-muted-foreground/40'}`}
         />
     );
 
@@ -241,7 +269,9 @@ const ChatInput = ({
         <div className={minimal ? 'w-full' : 'flex flex-col items-stretch gap-6 w-full max-w-4xl mx-auto py-6'}>
             {!minimal && (
                 <div className="w-full shrink-0">
-                    <h1 className="text-[1.75rem] leading-tight font-semibold text-foreground tracking-tight">What are you working on?</h1>
+                    <h1 className="text-[1.75rem] leading-tight font-semibold text-foreground tracking-tight">
+                        {firstName(userName) ? `${greeting()}, ${firstName(userName)}. ` : ''}What are you working on?
+                    </h1>
                     <p className="mt-2 text-muted-foreground text-sm max-w-xl">
                         Two models answer side by side; you keep the better one. ABAP answers are checked against SAP's released-API list,
                         and compiled on your system when it's connected.
@@ -269,6 +299,7 @@ const ChatInput = ({
                 onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIsDragging(true); } }}
                 onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragging(false); }}
                 onDrop={handleDrop}
+                data-tour="composer"
                 className={`w-full shrink-0 ${minimal ? '' : 'animate-slide-up'}`}
             >
                 <div className={`relative flex flex-col transition-all duration-200 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/25
@@ -297,9 +328,10 @@ const ChatInput = ({
                             <button
                                 type="button"
                                 onClick={() => setIsSapModalOpen(true)}
+                                data-tour="sap-connect"
                                 className={`text-xs flex items-center gap-1.5 transition-colors px-2 py-1 rounded border
                                     ${isSapConnected
-                                        ? 'text-green-600 border-green-500/40 bg-green-500/10 hover:bg-green-500/20'
+                                        ? 'text-pass border-pass/40 bg-pass/10 hover:bg-pass/20'
                                         : 'text-muted-foreground border-border hover:text-primary hover:border-primary/40'
                                     }`}
                                 title={isSapConnected ? 'SAP connected — click to reconnect' : 'Connect to SAP system'}
@@ -458,9 +490,25 @@ const ChatInput = ({
                 </div>
             </form>
 
+            {/* Continue where you left off */}
+            {!minimal && recentChats.length > 0 && onOpenChat && (
+                <div className="w-full shrink-0">
+                    <h2 className="text-xs font-medium text-muted-foreground mb-2">Continue where you left off</h2>
+                    <div className="flex flex-wrap gap-2">
+                        {recentChats.slice(0, 3).map(chat => (
+                            <button key={chat.ID} type="button" onClick={() => onOpenChat(chat.ID)}
+                                className="group flex min-w-0 max-w-[18rem] flex-col rounded-md border border-border bg-card px-3 py-2 text-left hover:border-primary/60">
+                                <span className="truncate text-sm text-foreground group-hover:text-primary">{chat.title}</span>
+                                <span className="text-[11px] text-muted-foreground">{ago(chat.modifiedAt || chat.createdAt)}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             {/* Start actions */}
             {!minimal && (
-                <div className={`w-full shrink-0 grid gap-x-8 gap-y-5 sm:grid-cols-3 ${isLimitReached ? 'opacity-50 pointer-events-none' : ''}`}>
+                <div data-tour="start-actions" className={`w-full shrink-0 grid gap-x-8 gap-y-5 sm:grid-cols-3 ${isLimitReached ? 'opacity-50 pointer-events-none' : ''}`}>
                     {START_GROUPS.map(g => (
                         <div key={g.title}>
                             <h2 className="text-xs font-medium text-muted-foreground mb-2">{g.title}</h2>

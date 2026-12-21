@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Building2, Play, RefreshCw } from 'lucide-react';
 import { MODELS, type ModelId } from '@/types/chat';
+import { useAppearance } from '@/lib/appearance';
 
 /**
  * Admin dashboard. Reached at /admin, which the approuter protects with XSUAA:
@@ -27,8 +28,14 @@ interface Overview {
 interface EvalRun { runId: string; modelId: string; total: number; clean: number; fixed: number; issues: number; errors: number; avgLatency: number; createdAt: string }
 interface EvalState { running: { runId: string; done: number; total: number; model: string | null; finishedAt: string | null } | null; testsetSize: number; runs: EvalRun[] }
 
-const BAR = '#CC8F2E';   // amber step validated against the dark surface
+// Bar colour per theme, each validated against its surface (lightness band + 3:1 contrast).
+const BAR = { navy: '#CC8F2E', light: '#B8741A', contrast: '#B89A00' } as const;
 const nf = new Intl.NumberFormat('en');
+/** Resolved colour of a theme token (SVG attributes can't use var()). */
+const token = (name: string) => {
+    const v = typeof window !== 'undefined' ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : '';
+    return v ? `hsl(${v})` : undefined;
+};
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
 const modelName = (id: string) => MODELS[id as ModelId]?.name || id;
 const when = (s: string) => new Date(s).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -72,6 +79,7 @@ export default function Admin() {
     const [evalState, setEvalState] = useState<EvalState | null>(null);
     const [error, setError] = useState<{ status?: number; message: string } | null>(null);
     const [starting, setStarting] = useState(false);
+    const { resolved } = useAppearance();   // re-render on theme change so token() re-reads
 
     const load = useCallback(async () => {
         setError(null);
@@ -149,14 +157,14 @@ export default function Admin() {
                             <div className="mt-6 h-56" role="img" aria-label={`Answers per day over the last ${data.days} days`}>
                                 <ResponsiveContainer width="100%" height="100%">
                                     <BarChart data={data.perDay} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                                        <CartesianGrid vertical={false} stroke="hsl(215 32% 18%)" />
-                                        <XAxis dataKey="day" tickFormatter={d => d.slice(5)} tick={{ fill: 'hsl(216 20% 66%)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                                        <YAxis allowDecimals={false} width={36} tick={{ fill: 'hsl(216 20% 66%)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                                        <Tooltip cursor={{ fill: 'hsl(215 36% 15%)' }}
-                                            contentStyle={{ background: 'hsl(216 38% 13%)', border: '1px solid hsl(215 32% 21%)', borderRadius: 6, fontSize: 12 }}
-                                            labelStyle={{ color: 'hsl(216 45% 93%)' }} itemStyle={{ color: 'hsl(216 45% 93%)' }}
+                                        <CartesianGrid vertical={false} stroke={token('--border')} />
+                                        <XAxis dataKey="day" tickFormatter={d => d.slice(5)} tick={{ fill: token('--muted-foreground'), fontSize: 11 }} axisLine={false} tickLine={false} />
+                                        <YAxis allowDecimals={false} width={36} tick={{ fill: token('--muted-foreground'), fontSize: 11 }} axisLine={false} tickLine={false} />
+                                        <Tooltip cursor={{ fill: token('--muted') }}
+                                            contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 6, fontSize: 12 }}
+                                            labelStyle={{ color: 'hsl(var(--foreground))' }} itemStyle={{ color: 'hsl(var(--foreground))' }}
                                             formatter={(v: number, _n, p) => [`${nf.format(v)} answers, ${p.payload.users} users, ${nf.format(p.payload.tokens)} tokens`, '']} />
-                                        <Bar dataKey="requests" fill={BAR} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                                        <Bar dataKey="requests" fill={BAR[resolved]} radius={[4, 4, 0, 0]} maxBarSize={28} />
                                     </BarChart>
                                 </ResponsiveContainer>
                             </div>

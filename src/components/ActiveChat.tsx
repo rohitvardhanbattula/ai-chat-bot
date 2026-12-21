@@ -4,6 +4,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import CodePanel from "./CodePanel";
 import StepTrail from "./StepTrail";
 import VerificationBar from "./VerificationBar";
+import SapSystemBar from "./SapSystemBar";
 import { extractObjects, type AbapObject } from "@/lib/abapObjects";
 import { splitVerification } from "@/lib/verification";
 import { ABAP_QUICK_ACTIONS } from "@/lib/commands";
@@ -346,17 +347,6 @@ const ActiveChat = ({
   };
 
   // ── SAP connection badge ─────────────────────────────────────────────────
-  const SapBadge = () => {
-    if (isSapConnected) {
-      return (
-        <div className="flex items-center gap-1.5 text-xs text-green-600 bg-green-500/10 border border-green-500/30 rounded px-2 py-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-          SAP Live
-        </div>
-      );
-    }
-    return null;
-  };
 
   const chatColumn = (
     <div className={`flex flex-col h-full w-full bg-card relative ${panelData ? "" : "max-w-5xl mx-auto border-x border-border"}`}>
@@ -375,8 +365,7 @@ const ActiveChat = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Connect / reconnect SAP from the message toolbar below — this badge is status-only. */}
-          <SapBadge />
+
           <div className="relative">
             <button
               type="button"
@@ -403,6 +392,8 @@ const ActiveChat = ({
         </div>
       </div>
 
+      <SapSystemBar connectionId={chatId} connected={isSapConnected} />
+
       {/* Messages */}
       <div className="flex-1 overflow-auto px-6 py-4 space-y-6">
         {messages.map((msg, i) => (
@@ -419,10 +410,10 @@ const ActiveChat = ({
               {msg.role === "assistant" ? (
                 <>
                   <StepTrail steps={msg.steps} live={isStreaming && i === messages.length - 1} />
-                  <div className="text-sm prose prose-invert max-w-none">
+                  <div className="chat-text prose dark:prose-invert max-w-none">
                     <MarkdownRenderer content={parsed[i]?.body ?? msg.content} />
                   </div>
-                  {parsed[i]?.verification && <VerificationBar verification={parsed[i]!.verification!} />}
+                  {parsed[i]?.verification && <VerificationBar verification={parsed[i]!.verification!} animate={!!msg.steps?.length && i === lastAssistantIndex} />}
                 </>
               ) : editingId && editingId === msg.ID ? (
                 <div className="flex flex-col gap-2 min-w-[18rem]">
@@ -445,7 +436,7 @@ const ActiveChat = ({
                   <span className="text-[10px] text-muted-foreground">Everything after this message will be replaced by the new answer.</span>
                 </div>
               ) : (
-                <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                <p className="chat-text leading-relaxed whitespace-pre-wrap">{msg.content}</p>
               )}
 
               <div className="flex justify-between items-center mt-3 pt-2 border-t border-border/30">

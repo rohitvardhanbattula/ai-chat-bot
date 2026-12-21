@@ -15,7 +15,7 @@ const Icon = ({ status }: { status: CheckItem['status'] }) =>
             : <CircleSlash className="w-3.5 h-3.5" />;
 
 /** Verification result of an ABAP answer as chips; click a chip for the full sentence. */
-export default function VerificationBar({ verification, compact = false }: { verification: Verification; compact?: boolean }) {
+export default function VerificationBar({ verification, compact = false, animate = false }: { verification: Verification; compact?: boolean; animate?: boolean }) {
     const [openIdx, setOpenIdx] = useState<number | null>(null);
     const [showRemaining, setShowRemaining] = useState(false);
     if (verification.items.length === 0) return null;
@@ -32,7 +32,8 @@ export default function VerificationBar({ verification, compact = false }: { ver
                         onClick={() => setOpenIdx(openIdx === i ? null : i)}
                         aria-expanded={openIdx === i}
                         title={item.text}
-                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${STYLE[item.status]}`}
+                        style={animate ? { animationDelay: `${i * 220}ms` } : undefined}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${STYLE[item.status]} ${animate ? 'animate-check-in opacity-0 [animation-fill-mode:forwards]' : ''}`}
                     >
                         <Icon status={item.status} />
                         {item.title}
@@ -51,7 +52,7 @@ export default function VerificationBar({ verification, compact = false }: { ver
             </div>
             {open && <p className="mt-2 text-xs text-muted-foreground">{open.text}</p>}
             {showRemaining && verification.remaining && (
-                <div className="mt-2 rounded-md border border-fail/30 bg-fail/5 p-3 text-xs prose prose-invert prose-sm max-w-none">
+                <div className="mt-2 rounded-md border border-fail/30 bg-fail/5 p-3 text-xs prose dark:prose-invert prose-sm max-w-none">
                     <MarkdownRenderer content={verification.remaining} />
                 </div>
             )}

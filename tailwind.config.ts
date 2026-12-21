@@ -78,6 +78,10 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       keyframes: {
+        "check-in": {
+          from: { opacity: "0", transform: "scale(0.85)" },
+          to: { opacity: "1", transform: "scale(1)" },
+        },
         "step-in": {
           from: { opacity: "0", transform: "translateX(-4px)" },
           to: { opacity: "1", transform: "translateX(0)" },
@@ -90,6 +94,7 @@ export default {
       animation: {
         "slide-up": "slide-up 0.3s ease-out",
         "step-in": "step-in 0.18s ease-out",
+        "check-in": "check-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.3)",
       },
     },
   },
