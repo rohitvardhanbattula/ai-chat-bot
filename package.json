@@ -13,6 +13,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@hookform/resolvers": "^3.10.0",
     "@radix-ui/react-accordion": "^1.2.11",
     "@radix-ui/react-alert-dialog": "^1.1.14",
@@ -49,12 +51,14 @@
     "cmdk": "^1.1.1",
     "cors": "^2.8.6",
     "date-fns": "^3.6.0",
+    "diff": "^8.0.4",
     "docx": "^9.16.2",
     "embla-carousel-react": "^8.6.0",
     "exceljs": "^4.4.0",
     "input-otp": "^1.4.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "jszip": "^3.10.2",
     "katex": "^0.16.47",
     "lucide-react": "^0.462.0",
     "mermaid": "^11.17.2",

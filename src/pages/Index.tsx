@@ -1,10 +1,20 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult } from '@/types/chat';
+import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult, StreamStep, MODELS } from '@/types/chat';
+import CommandPalette from '@/components/CommandPalette';
+import { PALETTE_EVENT, LEADERBOARD_EVENT, LIBRARY_EVENT, WIZARD_EVENT } from '@/lib/commands';
+import LeaderboardDialog from '@/components/LeaderboardDialog';
+import SnippetLibrary from '@/components/SnippetLibrary';
+import SpecWizard from '@/components/SpecWizard';
+import AppearanceDialog from '@/components/AppearanceDialog';
+import OnboardingTour from '@/components/OnboardingTour';
+import SapSystemBar from '@/components/SapSystemBar';
+import { OPEN_APPEARANCE_EVENT } from '@/lib/appearance';
+import { moveSystem } from '@/lib/sapSystems';
 import {
     fetchSessions, createSession, deleteSession, renameSession,
     fetchSessionMessages, streamChatMessage, streamComparison,
     authLogout, getStoredUsername,
-    remapConnection, searchChats,
+    remapConnection, searchChats, recordVote,
 } from '@/lib/api';
 import ChatInput from '@/components/ChatInput';
 import ComparisonGrid from '@/components/ComparisonGrid';
@@ -44,6 +54,61 @@ const Index = () => {
     const [extractedText, setExtractedText] = useState<string | null>(null);
     const [showLimitPopup, setShowLimitPopup] = useState(false);
     const pendingStreamsRef = useRef(0);
+    const [paletteOpen, setPaletteOpen] = useState(false);
+    const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+    const [libraryOpen, setLibraryOpen] = useState(false);
+    const [appearanceOpen, setAppearanceOpen] = useState(false);
+    useEffect(() => {
+        const on = () => setAppearanceOpen(true);
+        window.addEventListener(OPEN_APPEARANCE_EVENT, on);
+        return () => window.removeEventListener(OPEN_APPEARANCE_EVENT, on);
+    }, []);
+    const [wizard, setWizard] = useState<{ open: boolean; spec?: string }>({ open: false });
+
+    useEffect(() => {
+        const onBoard = () => setLeaderboardOpen(true);
+        const onLib = () => setLibraryOpen(true);
+        const onWiz = (e: Event) => setWizard({ open: true, spec: (e as CustomEvent<{ spec?: string }>).detail?.spec });
+        window.addEventListener(LEADERBOARD_EVENT, onBoard);
+        window.addEventListener(LIBRARY_EVENT, onLib);
+        window.addEventListener(WIZARD_EVENT, onWiz);
+        return () => {
+            window.removeEventListener(LEADERBOARD_EVENT, onBoard);
+            window.removeEventListener(LIBRARY_EVENT, onLib);
+            window.removeEventListener(WIZARD_EVENT, onWiz);
+        };
+    }, []);
+
+    // ── Blind comparison ──────────────────────────────────────────────────
+    // With blind mode on, the two answers are shown as "Answer A / Answer B" in a random
+    // order, and the model is revealed only after the user keeps one.
+    const [blindMode, setBlindMode] = useState(() => {
+        try { return localStorage.getItem('blindMode') === '1'; } catch { return false; }
+    });
+    const toggleBlind = useCallback(() => setBlindMode(b => {
+        try { localStorage.setItem('blindMode', b ? '0' : '1'); } catch { /* storage unavailable */ }
+        return !b;
+    }), []);
+    const [comparisonOrder, setComparisonOrder] = useState<ModelId[]>(['claude', 'gpt4o']);
+
+    // Ctrl/Cmd + K opens the command palette (also from the start screen link).
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(o => !o); }
+        };
+        const onOpen = () => setPaletteOpen(true);
+        window.addEventListener('keydown', onKey);
+        window.addEventListener(PALETTE_EVENT, onOpen);
+        return () => { window.removeEventListener('keydown', onKey); window.removeEventListener(PALETTE_EVENT, onOpen); };
+    }, []);
+
+    /** Insert or update one step in a trail (same id = same step, new state). */
+    const upsertStep = (steps: StreamStep[] | undefined, step: StreamStep): StreamStep[] => {
+        const list = steps ? [...steps] : [];
+        const k = list.findIndex(s => s.id === step.id);
+        if (k === -1) list.push(step); else list[k] = step;
+        return list;
+    };
     const pendingSendRef = useRef<{ category: string; webSearch: boolean }>({ category: 'general', webSearch: false });
 
     // ── Smooth streaming ──────────────────────────────────────────────────
@@ -248,6 +313,7 @@ const Index = () => {
         setAppState('comparison');
         setIsLoading(true);
         setResponses([]);
+        setComparisonOrder(Math.random() < 0.5 ? ['claude', 'gpt4o'] : ['gpt4o', 'claude']);
 
         const models: ModelId[] = ['gpt4o', 'claude'];
         pendingStreamsRef.current = models.length;
@@ -264,8 +330,14 @@ const Index = () => {
                 return [...prev, { modelId, content: update(''), latency: 0, error: '', streaming }];
             });
             const buffer = makeChunkBuffer(text => setText(t => t + text));
-            streamComparison(modelId, prompt, category, incomingText, (status, content) => {
-                if (status === 'chunk' && content) {
+            streamComparison(modelId, prompt, category, incomingText, (status, content, step) => {
+                if (status === 'step' && step) {
+                    setResponses(prev => {
+                        const exists = prev.find(r => r.modelId === modelId);
+                        if (exists) return prev.map(r => r.modelId === modelId ? { ...r, steps: upsertStep(r.steps, step) } : r);
+                        return [...prev, { modelId, content: '', latency: 0, error: '', streaming: true, steps: [step] }];
+                    });
+                } else if (status === 'chunk' && content) {
                     setIsLoading(false);
                     buffer.push(content);
                 } else if (status === 'reset') {
@@ -293,6 +365,15 @@ const Index = () => {
     const handleAccept = useCallback(async (modelId: ModelId) => {
         const response = responses.find(r => r.modelId === modelId);
         if (!response) return;
+        // Which answer was kept feeds the model leaderboard (best-effort, never blocks).
+        const other = responses.find(r => r.modelId !== modelId && r.content && !r.streaming);
+        if (other) {
+            recordVote({
+                category: pendingSendRef.current.category, winner: modelId, loser: other.modelId,
+                blind: blindMode, promptChars: currentPrompt.length,
+            }).catch(err => console.warn('[Index] recordVote:', err?.message));
+        }
+        if (blindMode) toast({ title: `You kept ${MODELS[modelId]?.name || modelId}'s answer`, description: 'Blind mode hid the model names until now.' });
         const title = currentPrompt.length > 50 ? currentPrompt.slice(0, 50) + '…' : currentPrompt;
         try {
             const newSession = await createSession(title, modelId, [
@@ -306,6 +387,7 @@ const Index = () => {
             if (currentTempId) {
                 try {
                     const result = await remapConnection(currentTempId, newSession.ID);
+                    moveSystem(currentTempId, newSession.ID);
                     // remapConnection resolves 'no-op: tempId had no active session' on a
                     // no-op instead of throwing — only mark connected if it actually remapped.
                     if (!result?.startsWith('no-op')) {
@@ -342,7 +424,7 @@ const Index = () => {
                 variant: 'destructive'
             });
         }
-    }, [responses, currentPrompt, extractedText, tempConnectionId, refreshTempId]);
+    }, [responses, currentPrompt, extractedText, tempConnectionId, refreshTempId, blindMode]);
     // ── Chat message handler ──────────────────────────────────────────────
 
     /** Stream an answer into the active chat. `baseMessages` = what the chat shows before the answer. */
@@ -371,11 +453,29 @@ const Index = () => {
             }));
         };
         const buffer = makeChunkBuffer(text => setAssistantText(prevText => prevText + text));
+        let trail: StreamStep[] = [];
+        const setAssistantSteps = (steps: StreamStep[]) => setSessions(prev => prev.map(s => {
+            if (s.ID !== sessionId) return s;
+            const msgs = [...(s.messages || [])];
+            const lastMsg = msgs[msgs.length - 1];
+            if (lastMsg?.role === 'assistant' && !lastMsg.ID) {
+                return { ...s, messages: [...msgs.slice(0, -1), { ...lastMsg, steps }] };
+            }
+            const newMsg: ChatMessage = {
+                role: 'assistant', content: '', modelId: model, steps,
+                createdAt: new Date().toISOString(), timestamp: undefined
+            };
+            return { ...s, messages: [...msgs, newMsg] };
+        }));
 
         await streamChatMessage(
             sessionId, model, prompt, category, currentExtractedText,
-            (status, content) => {
-                if (status === 'thinking') {
+            (status, content, step) => {
+                if (status === 'step' && step) {
+                    setIsLoading(false);
+                    trail = upsertStep(trail, step);
+                    setAssistantSteps(trail);
+                } else if (status === 'thinking') {
                     setIsLoading(true);
                 } else if (status === 'chunk' && content) {
                     setIsLoading(false);
@@ -389,10 +489,19 @@ const Index = () => {
                     setIsStreaming(false);
                     (async () => {
                         try {
-                            const messages = await fetchSessionMessages(sessionId);
-                            setSessions(prev => prev.map(s =>
-                                s.ID === sessionId ? { ...s, messages: messages || [] } : s
-                            ));
+                            const messages: ChatMessage[] = await fetchSessionMessages(sessionId) || [];
+                            // Keep this answer's progress trail (it isn't stored on the server).
+                            if (trail.length) {
+                                for (let k = messages.length - 1; k >= 0; k--) {
+                                    if (messages[k].role === 'assistant') { messages[k] = { ...messages[k], steps: trail }; break; }
+                                }
+                            }
+                            setSessions(prev => prev.map(s => {
+                                if (s.ID !== sessionId) return s;
+                                // Earlier answers keep the trails they already had.
+                                const old = new Map((s.messages || []).filter(m => m.ID && m.steps).map(m => [m.ID!, m.steps!]));
+                                return { ...s, messages: messages.map(m => (m.ID && old.has(m.ID) && !m.steps ? { ...m, steps: old.get(m.ID) } : m)) };
+                            }));
                         } catch (err) {
                             console.error('[Index] refetch messages after stream:', err);
                         }
@@ -479,6 +588,18 @@ const Index = () => {
                 </DialogContent>
             </Dialog>
             <Header />
+            <LeaderboardDialog open={leaderboardOpen} onOpenChange={setLeaderboardOpen} />
+            <AppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
+            <OnboardingTour autoStart={appState === 'input'} />
+            <SnippetLibrary open={libraryOpen} onOpenChange={setLibraryOpen} />
+            <SpecWizard open={wizard.open} initialSpec={wizard.spec} onOpenChange={o => setWizard(w => ({ ...w, open: o }))} />
+            <CommandPalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                sessions={sessions}
+                onSelectSession={handleSelectSession}
+                onNewChat={handleNewChatWithRefresh}
+            />
             <div className="flex flex-1 overflow-hidden">
 
                 {/* ── Sidebar ─────────────────────────────────────────────── */}
@@ -512,8 +633,8 @@ const Index = () => {
                                 </button>
                             )}
                         </div>
-                        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-2">
-                            {searchHits !== null || searching ? 'Search results' : 'Recent Sessions'}
+                        <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2">
+                            {searchHits !== null || searching ? 'Search results' : 'Recent chats'}
                         </h3>
                     </div>
 
@@ -574,8 +695,8 @@ const Index = () => {
                                             maxLength={100}
                                             className="flex-1 min-w-0 bg-background text-foreground border border-border rounded-sm px-2 py-1 text-xs outline-none"
                                         />
-                                        <button onClick={e => saveRename(e, session.ID)} className="text-green-500 hover:text-green-400 p-0.5 shrink-0"><Check className="w-3.5 h-3.5" /></button>
-                                        <button onClick={cancelRename} className="text-destructive hover:text-red-400 p-0.5 shrink-0"><X className="w-3.5 h-3.5" /></button>
+                                        <button onClick={e => saveRename(e, session.ID)} className="text-pass hover:text-pass p-0.5 shrink-0"><Check className="w-3.5 h-3.5" /></button>
+                                        <button onClick={cancelRename} className="text-destructive hover:text-fail p-0.5 shrink-0"><X className="w-3.5 h-3.5" /></button>
                                     </div>
                                 ) : (
                                     <>
@@ -584,7 +705,7 @@ const Index = () => {
                                             <span className="truncate text-xs">{session.title}</span>
                                             {/* Green dot for sessions with an active SAP connection */}
                                             {connectedSessionIds.has(session.ID) && (
-                                                <span className="w-1.5 h-1.5 rounded-full bg-green-500 shrink-0" title="SAP Connected" />
+                                                <span className="w-1.5 h-1.5 rounded-full bg-pass shrink-0" title="SAP Connected" />
                                             )}
                                         </div>
                                         <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1">
@@ -620,20 +741,26 @@ const Index = () => {
                                 {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
                             </button>
                             <div className="h-4 w-px bg-border" />
-                            <span className="text-sm font-medium text-foreground">Multi Model Orchestration Gateway</span>
+                            <span className="text-sm font-medium text-foreground truncate max-w-[40ch]">
+                                {appState === 'active-chat' && activeSession ? activeSession.title : appState === 'comparison' ? 'Compare answers' : 'New chat'}
+                            </span>
                         </div>
                     </header>
 
                     <div className="flex-1 overflow-hidden relative">
                         {appState === 'input' && (
-                            <div className="h-full flex flex-col p-4 sm:p-8 overflow-y-auto">
-                                <div className="m-auto w-full">
+                            <div className="h-full flex flex-col overflow-y-auto">
+                                <SapSystemBar connectionId={tempConnectionId} connected={!!tempConnectionId} />
+                                <div className="m-auto w-full p-4 sm:p-8">
                                     <ChatInput
                                         onSubmit={handleInitialPrompt}
                                         isLoading={isLoading}
                                         sapSessionId={tempIdRef.current}
                                         isSapConnected={!!tempConnectionId}
                                         onSapConnected={handleSapConnected}
+                                        recentChats={sessions}
+                                        onOpenChat={handleSelectSession}
+                                        userName={getStoredUsername()}
                                     />
                                 </div>
                             </div>
@@ -645,6 +772,9 @@ const Index = () => {
                                     isLoading={isLoading}
                                     onAccept={handleAccept}
                                     prompt={currentPrompt}
+                                    blind={blindMode}
+                                    onToggleBlind={toggleBlind}
+                                    order={comparisonOrder}
                                 />
                             </div>
                         )}

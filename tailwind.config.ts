@@ -14,8 +14,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "Fira Code", "monospace"],
+        sans: ["IBM Plex Sans", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Mono", "ui-monospace", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -57,6 +57,10 @@ export default {
         "model-claude": "hsl(var(--model-claude))",
         "model-gpt": "hsl(var(--model-gpt))",
         "model-azure": "hsl(var(--model-azure))",
+        pass: "hsl(var(--pass))",
+        fail: "hsl(var(--fail))",
+        unverified: "hsl(var(--unverified))",
+        code: "hsl(var(--code-bg))",
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",
@@ -74,6 +78,14 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       keyframes: {
+        "check-in": {
+          from: { opacity: "0", transform: "scale(0.85)" },
+          to: { opacity: "1", transform: "scale(1)" },
+        },
+        "step-in": {
+          from: { opacity: "0", transform: "translateX(-4px)" },
+          to: { opacity: "1", transform: "translateX(0)" },
+        },
         "slide-up": {
           from: { opacity: "0", transform: "translateY(10px)" },
           to: { opacity: "1", transform: "translateY(0)" },
@@ -81,6 +93,8 @@ export default {
       },
       animation: {
         "slide-up": "slide-up 0.3s ease-out",
+        "step-in": "step-in 0.18s ease-out",
+        "check-in": "check-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.3)",
       },
     },
   },
