@@ -30,12 +30,12 @@ const CodeBlock = ({ language, value }: CodeBlockProps) => {
         </button>
       </div>
       <SyntaxHighlighter
-        language={language === "abap" ? "sql" : language}
+        language={language === "cds" ? "sql" : language}
         style={vscDarkPlus}
         customStyle={{
           margin: 0,
           borderRadius: 0,
-          background: "hsl(220, 20%, 8%)",
+          background: "hsl(216, 48%, 6%)",
           fontSize: "0.8rem",
           lineHeight: "1.5",
         }}

@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult } from '@/types/chat';
+import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult, StreamStep } from '@/types/chat';
+import CommandPalette from '@/components/CommandPalette';
+import { PALETTE_EVENT } from '@/lib/commands';
 import {
     fetchSessions, createSession, deleteSession, renameSession,
     fetchSessionMessages, streamChatMessage, streamComparison,
@@ -44,6 +46,26 @@ const Index = () => {
     const [extractedText, setExtractedText] = useState<string | null>(null);
     const [showLimitPopup, setShowLimitPopup] = useState(false);
     const pendingStreamsRef = useRef(0);
+    const [paletteOpen, setPaletteOpen] = useState(false);
+
+    // Ctrl/Cmd + K opens the command palette (also from the start screen link).
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(o => !o); }
+        };
+        const onOpen = () => setPaletteOpen(true);
+        window.addEventListener('keydown', onKey);
+        window.addEventListener(PALETTE_EVENT, onOpen);
+        return () => { window.removeEventListener('keydown', onKey); window.removeEventListener(PALETTE_EVENT, onOpen); };
+    }, []);
+
+    /** Insert or update one step in a trail (same id = same step, new state). */
+    const upsertStep = (steps: StreamStep[] | undefined, step: StreamStep): StreamStep[] => {
+        const list = steps ? [...steps] : [];
+        const k = list.findIndex(s => s.id === step.id);
+        if (k === -1) list.push(step); else list[k] = step;
+        return list;
+    };
     const pendingSendRef = useRef<{ category: string; webSearch: boolean }>({ category: 'general', webSearch: false });
 
     // ── Smooth streaming ──────────────────────────────────────────────────
@@ -264,8 +286,14 @@ const Index = () => {
                 return [...prev, { modelId, content: update(''), latency: 0, error: '', streaming }];
             });
             const buffer = makeChunkBuffer(text => setText(t => t + text));
-            streamComparison(modelId, prompt, category, incomingText, (status, content) => {
-                if (status === 'chunk' && content) {
+            streamComparison(modelId, prompt, category, incomingText, (status, content, step) => {
+                if (status === 'step' && step) {
+                    setResponses(prev => {
+                        const exists = prev.find(r => r.modelId === modelId);
+                        if (exists) return prev.map(r => r.modelId === modelId ? { ...r, steps: upsertStep(r.steps, step) } : r);
+                        return [...prev, { modelId, content: '', latency: 0, error: '', streaming: true, steps: [step] }];
+                    });
+                } else if (status === 'chunk' && content) {
                     setIsLoading(false);
                     buffer.push(content);
                 } else if (status === 'reset') {
@@ -371,11 +399,29 @@ const Index = () => {
             }));
         };
         const buffer = makeChunkBuffer(text => setAssistantText(prevText => prevText + text));
+        let trail: StreamStep[] = [];
+        const setAssistantSteps = (steps: StreamStep[]) => setSessions(prev => prev.map(s => {
+            if (s.ID !== sessionId) return s;
+            const msgs = [...(s.messages || [])];
+            const lastMsg = msgs[msgs.length - 1];
+            if (lastMsg?.role === 'assistant' && !lastMsg.ID) {
+                return { ...s, messages: [...msgs.slice(0, -1), { ...lastMsg, steps }] };
+            }
+            const newMsg: ChatMessage = {
+                role: 'assistant', content: '', modelId: model, steps,
+                createdAt: new Date().toISOString(), timestamp: undefined
+            };
+            return { ...s, messages: [...msgs, newMsg] };
+        }));
 
         await streamChatMessage(
             sessionId, model, prompt, category, currentExtractedText,
-            (status, content) => {
-                if (status === 'thinking') {
+            (status, content, step) => {
+                if (status === 'step' && step) {
+                    setIsLoading(false);
+                    trail = upsertStep(trail, step);
+                    setAssistantSteps(trail);
+                } else if (status === 'thinking') {
                     setIsLoading(true);
                 } else if (status === 'chunk' && content) {
                     setIsLoading(false);
@@ -389,10 +435,19 @@ const Index = () => {
                     setIsStreaming(false);
                     (async () => {
                         try {
-                            const messages = await fetchSessionMessages(sessionId);
-                            setSessions(prev => prev.map(s =>
-                                s.ID === sessionId ? { ...s, messages: messages || [] } : s
-                            ));
+                            const messages: ChatMessage[] = await fetchSessionMessages(sessionId) || [];
+                            // Keep this answer's progress trail (it isn't stored on the server).
+                            if (trail.length) {
+                                for (let k = messages.length - 1; k >= 0; k--) {
+                                    if (messages[k].role === 'assistant') { messages[k] = { ...messages[k], steps: trail }; break; }
+                                }
+                            }
+                            setSessions(prev => prev.map(s => {
+                                if (s.ID !== sessionId) return s;
+                                // Earlier answers keep the trails they already had.
+                                const old = new Map((s.messages || []).filter(m => m.ID && m.steps).map(m => [m.ID!, m.steps!]));
+                                return { ...s, messages: messages.map(m => (m.ID && old.has(m.ID) && !m.steps ? { ...m, steps: old.get(m.ID) } : m)) };
+                            }));
                         } catch (err) {
                             console.error('[Index] refetch messages after stream:', err);
                         }
@@ -479,6 +534,13 @@ const Index = () => {
                 </DialogContent>
             </Dialog>
             <Header />
+            <CommandPalette
+                open={paletteOpen}
+                onOpenChange={setPaletteOpen}
+                sessions={sessions}
+                onSelectSession={handleSelectSession}
+                onNewChat={handleNewChatWithRefresh}
+            />
             <div className="flex flex-1 overflow-hidden">
 
                 {/* ── Sidebar ─────────────────────────────────────────────── */}
@@ -512,8 +574,8 @@ const Index = () => {
                                 </button>
                             )}
                         </div>
-                        <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-2">
-                            {searchHits !== null || searching ? 'Search results' : 'Recent Sessions'}
+                        <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2">
+                            {searchHits !== null || searching ? 'Search results' : 'Recent chats'}
                         </h3>
                     </div>
 
@@ -620,7 +682,9 @@ const Index = () => {
                                 {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
                             </button>
                             <div className="h-4 w-px bg-border" />
-                            <span className="text-sm font-medium text-foreground">Multi Model Orchestration Gateway</span>
+                            <span className="text-sm font-medium text-foreground truncate max-w-[40ch]">
+                                {appState === 'active-chat' && activeSession ? activeSession.title : appState === 'comparison' ? 'Compare answers' : 'New chat'}
+                            </span>
                         </div>
                     </header>
 

@@ -5,6 +5,9 @@ import { Button } from "@/components/ui/button";
 import MarkdownRenderer from "./MarkdownRenderer";
 import { MODELS } from "@/types/chat"; 
 import { Copy, Check } from "lucide-react";
+import StepTrail from "./StepTrail";
+import VerificationBar from "./VerificationBar";
+import { splitVerification } from "@/lib/verification";
 
 const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
     const [isCopied, setIsCopied] = useState(false);
@@ -14,7 +17,8 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
     const hasErrorText = response?.content?.includes("model is not available at the moment");
     const isDisabled = !response || !!response.error || isClaude || isLoading || hasErrorText || !!response.streaming;
 
-    let displayContent = response?.content || "";
+    const { body, verification } = splitVerification(response?.content || "");
+    let displayContent = body;
     let errorCount = 0;
     let hasAbapLint = false;
 
@@ -44,7 +48,7 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
     };
 
     return (
-        <Card className={`flex flex-col h-[400px] ${isClaude ? 'opacity-50 pointer-events-none grayscale' : 'hover:border-primary/50 transition-colors'}`}>
+        <Card className={`flex flex-col h-[460px] border-t-2 ${MODELS[modelId]?.borderClass || ''} ${isClaude ? 'opacity-50 pointer-events-none grayscale' : 'hover:border-primary/50 transition-colors'}`}>
             <CardHeader className="pb-2 shrink-0 border-b">
                 <CardTitle className="flex justify-between items-center text-lg">
                     <div className="flex items-center gap-2">
@@ -77,7 +81,9 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
             </CardHeader>
             
             <CardContent className="flex-1 overflow-y-auto p-4 bg-muted/10">
-                {isLoading && (!response || !response.content) ? (
+                {response?.steps?.length && !response.content ? (
+                    <StepTrail steps={response.steps} live />
+                ) : isLoading && (!response || !response.content) ? (
                     <div className="flex items-center gap-1 text-muted-foreground italic h-full justify-center">
                         <div className="w-2 h-2 rounded-full bg-primary/50 animate-pulse" />
                         <div className="w-2 h-2 rounded-full bg-primary/50 animate-pulse" style={{ animationDelay: "0.2s" }} />
@@ -89,9 +95,11 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
                         <p className="text-sm font-medium text-destructive mt-2">{response.error || response.content}</p>
                     ) : (
                         <div className="flex flex-col">
+                            <StepTrail steps={response.steps} live={!!response.streaming} />
                             <div className="text-sm prose prose-sm dark:prose-invert max-w-none">
                                 <MarkdownRenderer content={displayContent} />
                             </div>
+                            {verification && <VerificationBar verification={verification} />}
                             <div className="flex justify-end mt-4 pt-2 border-t border-border/50">
                                 <Button 
                                     variant="ghost" 

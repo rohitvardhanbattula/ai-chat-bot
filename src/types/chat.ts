@@ -25,8 +25,18 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     },
 };
 
+/** One entry of the live progress trail (a tool call or a verification stage). */
+export interface StreamStep {
+    id:      string;
+    label:   string;
+    state:   'running' | 'done' | 'error';
+    detail?: string;
+}
+
 export interface ModelResponse {
     modelId: ModelId;
+    /** Progress trail while the answer was produced. */
+    steps?: StreamStep[];
     content: string;
     latency: number;
     error?:  string;
@@ -42,6 +52,8 @@ export interface ChatMessage {
     createdAt?: string;
     /** Legacy field — use createdAt where possible */
     timestamp: any;
+    /** Progress trail (only for answers produced in this browser session). */
+    steps?:    StreamStep[];
 }
 
 export interface ChatSession {

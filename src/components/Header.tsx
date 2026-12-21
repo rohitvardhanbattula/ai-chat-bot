@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { Building2 } from 'lucide-react';
+import { Building2, Search } from 'lucide-react';
+import { openCommandPalette } from '@/lib/commands';
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authLogout, getStoredUsername } from '@/lib/api';
@@ -24,8 +25,17 @@ const Header = () => {
         <header className="flex justify-between items-center px-6 py-3 border-b border-border bg-card shrink-0 h-14">
             <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-primary" />
-                <h1 className="text-lg font-bold tracking-wide">Enterprise AI Hub</h1>
+                <h1 className="text-base font-semibold">Enterprise AI Hub</h1>
             </div>
+            <button
+                type="button"
+                onClick={openCommandPalette}
+                className="hidden sm:flex items-center gap-2 rounded-md border border-border bg-background/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:border-primary/50 w-72"
+            >
+                <Search className="w-3.5 h-3.5" />
+                <span className="flex-1 text-left">Search chats or run a command</span>
+                <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd>
+            </button>
             <DropdownMenu>
                 <DropdownMenuTrigger className="outline-none cursor-pointer">
                     <Avatar className="h-8 w-8">

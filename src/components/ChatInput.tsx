@@ -1,5 +1,6 @@
-import { useState, useRef, useCallback } from 'react';
-import { Send, Zap, Code2, Database, Workflow, AlertCircle, Paperclip, X, Plug, Globe } from 'lucide-react';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2 } from 'lucide-react';
+import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, type Category, type SlashCommand } from '@/lib/commands';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
 import { PiiPanel } from './PiiPanel';
@@ -31,12 +32,32 @@ interface ChatInputProps {
     onSapConnected?: (sessionId: string) => void;
 }
 
-const PROMPT_TEMPLATES = [
-    { icon: Code2,    label: 'Optimize ABAP code',   prompt: 'Optimize this ABAP SELECT statement for better performance with large datasets' },
-    { icon: Database, label: 'CAP Service Handler',   prompt: 'Create a CAPM service handler with CRUD operations and custom actions' },
-    { icon: Workflow, label: 'BTP Integration',       prompt: 'Build a Node.js integration between SAP BTP and Azure services' },
-    { icon: Zap,      label: 'Fiori Elements',        prompt: 'Generate a List Report Fiori Elements app with custom annotations' },
-] as const;
+/** Start screen: what people come here to do, grouped by intent. Each fills the message box. */
+const START_GROUPS: { title: string; items: { icon: typeof Boxes; label: string; hint: string; cmd: string }[] }[] = [
+    {
+        title: 'Build',
+        items: [
+            { icon: Boxes,     label: 'RAP business object', hint: 'CDS views, behaviour and service, using released APIs', cmd: '/rap' },
+            { icon: FileCode2, label: 'Migrate to ABAP Cloud', hint: 'Rewrite classic code with released APIs only', cmd: '/migrate' },
+        ],
+    },
+    {
+        title: 'Review',
+        items: [
+            { icon: ShieldCheck, label: 'Clean-core review', hint: 'Unreleased APIs, their successors, and a corrected version', cmd: '/review' },
+            { icon: Gauge,       label: 'Optimize performance', hint: 'ABAP SQL and internal tables, each change explained', cmd: '/optimize' },
+        ],
+    },
+    {
+        title: 'Understand',
+        items: [
+            { icon: BookOpen,     label: 'Explain code', hint: 'What it does, what it reads, what could go wrong', cmd: '/explain' },
+            { icon: FlaskConical, label: 'Write unit tests', hint: 'ABAP Unit with test doubles for the database', cmd: '/test' },
+        ],
+    },
+];
+
+const CATEGORY_LABEL: Record<string, string> = { general: 'General', 'abap-simple': 'ABAP', 'abap-complex': 'ABAP, complex' };
 
 const CATEGORIES = ['general', 'abap-simple', 'abap-complex'] as const;
 
@@ -56,6 +77,36 @@ const ChatInput = ({
     const [webSearch,      setWebSearch]     = useState(false);
     const [isDragging,     setIsDragging]    = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const [slashIndex, setSlashIndex] = useState(0);
+    const [slashDismissed, setSlashDismissed] = useState(false);
+    const slashMatches = slashDismissed ? [] : matchCommands(input);
+
+    const applyCommand = useCallback((c: SlashCommand) => {
+        setInput(c.template);
+        setCategory(c.category);
+        setSlashIndex(0);
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) { el.focus(); el.setSelectionRange(c.template.length, c.template.length); }
+        });
+    }, []);
+
+    // Text sent from the command palette or the start screen.
+    useEffect(() => {
+        const onInsert = (e: Event) => {
+            const { text, category: cat } = (e as CustomEvent<{ text: string; category?: Category }>).detail || {};
+            if (typeof text !== 'string') return;
+            setInput(text);
+            if (cat) setCategory(cat);
+            requestAnimationFrame(() => {
+                const el = textareaRef.current;
+                if (el) { el.focus(); el.setSelectionRange(text.length, text.length); }
+            });
+        };
+        window.addEventListener(INSERT_EVENT, onInsert);
+        return () => window.removeEventListener(INSERT_EVENT, onInsert);
+    }, []);
 
     const {
         attachments, piiList, isUploading, error: uploadError, textToSend,
@@ -89,11 +140,17 @@ const ChatInput = ({
     }, [attach]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (slashMatches.length > 0) {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex(i => (i + 1) % slashMatches.length); return; }
+            if (e.key === 'ArrowUp')   { e.preventDefault(); setSlashIndex(i => (i - 1 + slashMatches.length) % slashMatches.length); return; }
+            if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyCommand(slashMatches[Math.min(slashIndex, slashMatches.length - 1)]); return; }
+            if (e.key === 'Escape') { e.preventDefault(); setSlashDismissed(true); return; }
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSubmit(e as any);
         }
-    }, [handleSubmit]);
+    }, [handleSubmit, slashMatches, slashIndex, applyCommand]);
 
     const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         const selected = e.target.files ? Array.from(e.target.files) : [];
@@ -116,12 +173,13 @@ const ChatInput = ({
     );
 
     return (
-        <div className={minimal ? 'w-full' : 'flex flex-col items-center gap-5 sm:gap-6 w-full max-w-3xl mx-auto py-4'}>
+        <div className={minimal ? 'w-full' : 'flex flex-col items-stretch gap-6 w-full max-w-4xl mx-auto py-6'}>
             {!minimal && (
-                <div className="text-center animate-slide-up w-full flex flex-col items-center shrink-0">
-                    <h1 className="text-2xl font-semibold text-foreground mb-2">Code Generation</h1>
-                    <p className="text-muted-foreground text-sm max-w-md mx-auto">
-                        Input your requirements or attach up to {MAX_ATTACHMENTS} files — specs, data ({ACCEPTED_LABEL}, max {MAX_FILE_SIZE / 1024 / 1024} MB) or screenshots (paste with Ctrl+V).
+                <div className="w-full shrink-0">
+                    <h1 className="text-[1.75rem] leading-tight font-semibold text-foreground tracking-tight">What are you working on?</h1>
+                    <p className="mt-2 text-muted-foreground text-sm max-w-xl">
+                        Two models answer side by side; you keep the better one. ABAP answers are checked against SAP's released-API list,
+                        and compiled on your system when it's connected.
                     </p>
                 </div>
             )}
@@ -166,7 +224,7 @@ const ChatInput = ({
                             className="text-xs bg-background text-foreground outline-none border border-border rounded px-2 py-1 cursor-pointer"
                             aria-label="Prompt category"
                         >
-                            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                            {CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABEL[c] || c}</option>)}
                         </select>
 
                         {/* SAP Connect button — shown whenever a sapSessionId is available */}
@@ -235,10 +293,35 @@ const ChatInput = ({
                     {/* PII Panel */}
                     <PiiPanel items={piiList} onToggle={togglePii} onSetAll={setAllPii} />
 
+                    {/* Slash command menu */}
+                    {slashMatches.length > 0 && (
+                        <div role="listbox" aria-label="Commands" className="absolute left-2 right-2 bottom-full mb-2 z-20 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl">
+                            {slashMatches.map((c, k) => (
+                                <button
+                                    key={c.cmd}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={k === slashIndex}
+                                    onMouseDown={e => e.preventDefault()}
+                                    onMouseEnter={() => setSlashIndex(k)}
+                                    onClick={() => applyCommand(c)}
+                                    className={`flex w-full items-baseline gap-3 rounded-md px-3 py-2 text-left ${k === slashIndex ? 'bg-muted' : ''}`}
+                                >
+                                    <span className="font-mono text-xs text-primary w-20 shrink-0">{c.cmd}</span>
+                                    <span className="min-w-0">
+                                        <span className="block text-sm text-foreground">{c.label}</span>
+                                        <span className="block text-xs text-muted-foreground truncate">{c.description}</span>
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     {/* Text area */}
                     <textarea
+                        ref={textareaRef}
                         value={input}
-                        onChange={e => setInput(e.target.value)}
+                        onChange={e => { setInput(e.target.value); setSlashDismissed(false); setSlashIndex(0); }}
                         onKeyDown={handleKeyDown}
                         onPaste={handlePaste}
                         placeholder={isLimitReached ? 'Chat limit reached…' : (placeholder || 'Type your message here…')}
@@ -251,8 +334,8 @@ const ChatInput = ({
 
                     {/* Footer */}
                     <div className={`flex items-center justify-between px-3 py-2 border-t-2 border-primary/10 bg-muted/20 ${minimal ? 'rounded-b-lg' : 'rounded-b-xl'}`}>
-                        <span className="text-[11px] text-muted-foreground font-mono">
-                            {input.length > 0 ? `${input.length} chars` : 'Shift + Enter for new line'}
+                        <span className="text-[11px] text-muted-foreground">
+                            {input.length > 0 ? `${input.length} chars` : 'Type / for commands, Shift + Enter for a new line'}
                         </span>
                         <button
                             type="submit"
@@ -266,26 +349,39 @@ const ChatInput = ({
                 </div>
             </form>
 
-            {/* Prompt templates */}
+            {/* Start actions */}
             {!minimal && (
-                <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 w-full shrink-0 animate-slide-up ${isLimitReached ? 'opacity-50 pointer-events-none' : ''}`} style={{ animationDelay: '0.1s' }}>
-                    {PROMPT_TEMPLATES.map(t => (
-                        <button
-                            key={t.label}
-                            type="button"
-                            onClick={() => !isLimitReached && setInput(t.prompt)}
-                            disabled={!!isLimitReached}
-                            className="flex items-start gap-3 p-3 sm:p-4 rounded-lg border border-border bg-card hover:bg-muted transition-colors text-left group shadow-sm"
-                        >
-                            <div className="p-2 bg-background rounded-md border border-border shrink-0">
-                                <t.icon className="w-4 h-4 text-primary" />
-                            </div>
-                            <div className="pt-0.5">
-                                <p className="text-sm font-semibold text-foreground mb-1">{t.label}</p>
-                                <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{t.prompt}</p>
-                            </div>
-                        </button>
+                <div className={`w-full shrink-0 grid gap-x-8 gap-y-5 sm:grid-cols-3 ${isLimitReached ? 'opacity-50 pointer-events-none' : ''}`}>
+                    {START_GROUPS.map(g => (
+                        <div key={g.title}>
+                            <h2 className="text-xs font-medium text-muted-foreground mb-2">{g.title}</h2>
+                            <ul className="divide-y divide-border/70 border-y border-border/70">
+                                {g.items.map(it => {
+                                    const cmd = SLASH_COMMANDS.find(c => c.cmd === it.cmd)!;
+                                    return (
+                                        <li key={it.label}>
+                                            <button
+                                                type="button"
+                                                onClick={() => applyCommand(cmd)}
+                                                className="group flex w-full items-start gap-3 py-3 text-left"
+                                            >
+                                                <it.icon className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground group-hover:text-primary" />
+                                                <span>
+                                                    <span className="block text-sm text-foreground group-hover:text-primary">{it.label}</span>
+                                                    <span className="block text-xs text-muted-foreground leading-snug">{it.hint}</span>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
                     ))}
+                    <p className="sm:col-span-3 text-xs text-muted-foreground">
+                        Attach up to {MAX_ATTACHMENTS} files (specs, {ACCEPTED_LABEL}, max {MAX_FILE_SIZE / 1024 / 1024} MB) or paste a screenshot.{' '}
+                        <button type="button" onClick={openCommandPalette} className="underline underline-offset-2 hover:text-foreground">Press Ctrl K</button>{' '}
+                        to jump to any chat or command.
+                    </p>
                 </div>
             )}
 

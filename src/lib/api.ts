@@ -9,7 +9,7 @@
  *   5. logout / 401 on refresh → clear everything
  */
 
-import type { UploadResult, ChatSearchResult } from '@/types/chat';
+import type { UploadResult, ChatSearchResult, StreamStep } from '@/types/chat';
 
 const BASE_URL = '';
 
@@ -365,8 +365,9 @@ export const downloadFile = async (path: string, fallbackName = 'download.xlsx')
 
 // ── SSE streaming ─────────────────────────────────────────────────────────────
 /** 'reset' = discard the partial answer shown so far (the server retries / switches provider). */
-type StreamStatus  = 'thinking' | 'chunk' | 'reset' | 'done' | 'error';
-type StreamCallback = (status: StreamStatus, content?: string) => void;
+type StreamStatus  = 'thinking' | 'chunk' | 'reset' | 'step' | 'done' | 'error';
+/** `step` is set for status 'step' (live progress: tool calls, checks). */
+type StreamCallback = (status: StreamStatus, content?: string, step?: StreamStep) => void;
 
 // The server sends a heartbeat every 15 s, so 90 s of silence means the stream is dead.
 const STREAM_IDLE_TIMEOUT_MS = 90_000;
@@ -409,10 +410,10 @@ async function consumeSSE(
     onUpdate: StreamCallback
 ): Promise<void> {
     let finished = false;
-    const emit: StreamCallback = (status, content) => {
+    const emit: StreamCallback = (status, content, step) => {
         if (finished) return;
         if (status === 'done' || status === 'error') finished = true;
-        onUpdate(status, content);
+        onUpdate(status, content, step);
     };
 
     const controller = new AbortController();
@@ -462,6 +463,7 @@ async function consumeSSE(
                             if      (data.status === 'thinking') emit('thinking');
                             else if (data.status === 'chunk')    emit('chunk', data.content);
                             else if (data.status === 'reset')    emit('reset');
+                            else if (data.status === 'step' && data.step?.id) emit('step', undefined, data.step as StreamStep);
                             else if (data.status === 'done')     emit('done');
                             else if (data.status === 'error')    emit('error', data.message);
                         } catch { /* malformed JSON — skip */ }

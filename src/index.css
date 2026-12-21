@@ -2,61 +2,62 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
-
 @layer base {
   :root {
-    /* Professional Slate/Zinc Dark Theme */
-    --background: 240 10% 4%;
-    --foreground: 0 0% 98%;
+    /* Workbench theme — blueprint navy, amber for actions/focus.
+       Green / red / slate are reserved for verification results. */
+    --background: 216 45% 8%;          /* #0B1320 ink */
+    --foreground: 216 45% 93%;         /* #E4EBF5 */
 
-    --card: 240 10% 6%;
-    --card-foreground: 0 0% 98%;
+    --card: 216 40% 11%;               /* #101A29 panels */
+    --card-foreground: 216 45% 93%;
 
-    --popover: 240 10% 6%;
-    --popover-foreground: 0 0% 98%;
+    --popover: 216 38% 13%;
+    --popover-foreground: 216 45% 93%;
 
-    /* Trustworthy Enterprise Blue */
-    --primary: 212 100% 48%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 38 86% 61%;             /* #F0B24A amber — actions, focus */
+    --primary-foreground: 216 45% 8%;
 
-    --secondary: 240 4% 16%;
-    --secondary-foreground: 0 0% 98%;
+    --secondary: 215 36% 16%;
+    --secondary-foreground: 216 45% 93%;
 
-    --muted: 240 5% 12%;
-    --muted-foreground: 240 5% 65%;
+    --muted: 215 36% 15%;              /* #18243A raised */
+    --muted-foreground: 216 20% 66%;   /* #9AA8BD */
 
-    --accent: 240 4% 16%;
-    --accent-foreground: 0 0% 98%;
+    --accent: 215 36% 18%;
+    --accent-foreground: 216 45% 93%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 355 62% 52%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 240 6% 15%;
-    --input: 240 6% 15%;
-    --ring: 212 100% 48%;
+    --border: 215 32% 21%;             /* #243349 blueprint lines */
+    --input: 215 32% 24%;
+    --ring: 38 86% 61%;
 
-    /* Sharper, more corporate border radius */
-    --radius: 0.375rem;
+    --radius: 0.5rem;
 
-    --sidebar-background: 240 10% 4%;
-    --sidebar-foreground: 240 5% 65%;
-    --sidebar-primary: 212 100% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 5% 12%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 240 6% 15%;
-    --sidebar-ring: 212 100% 48%;
+    --sidebar-background: 216 45% 7%;
+    --sidebar-foreground: 216 20% 66%;
+    --sidebar-primary: 38 86% 61%;
+    --sidebar-primary-foreground: 216 45% 8%;
+    --sidebar-accent: 215 36% 15%;
+    --sidebar-accent-foreground: 216 45% 93%;
+    --sidebar-border: 215 32% 18%;
+    --sidebar-ring: 38 86% 61%;
 
-    /* Custom tokens */
-    --surface: 240 10% 6%;
-    --surface-hover: 240 5% 12%;
-    
-    /* Kept for model badging but muted slightly */
-    --model-gemini: 212 100% 48%;
-    --model-claude: 24 75% 50%;
-    --model-gpt: 160 50% 40%;
-    --model-azure: 210 70% 45%;
+    --surface: 216 40% 11%;
+    --surface-hover: 215 36% 15%;
+    --code-bg: 216 48% 6%;             /* code wells sit below the page */
+
+    /* Verification states — only used for check results */
+    --pass: 158 49% 48%;               /* #3FB68B */
+    --fail: 355 72% 64%;               /* #E5636E */
+    --unverified: 215 18% 55%;         /* slate: not checked */
+
+    --model-gemini: 205 70% 60%;
+    --model-claude: 24 70% 62%;
+    --model-gpt: 160 45% 52%;
+    --model-azure: 210 70% 55%;
   }
 }
 
@@ -67,11 +68,21 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-feature-settings: "ss02";   /* Plex: single-storey g off, cleaner a */
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', 'Fira Code', monospace !important;
+    font-family: 'IBM Plex Mono', ui-monospace, monospace !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 }
 
@@ -80,6 +91,10 @@
   .model-card-claude { border-top-color: hsl(var(--model-claude)); }
   .model-card-gpt { border-top-color: hsl(var(--model-gpt)); }
   .model-card-azure { border-top-color: hsl(var(--model-azure)); }
+  .text-pass { color: hsl(var(--pass)); }
+  .text-fail { color: hsl(var(--fail)); }
+  .text-unverified { color: hsl(var(--unverified)); }
+  .bg-code { background: hsl(var(--code-bg)); }
   
   /* Removed .glass, .glow-primary, and .glow-accent */
 }

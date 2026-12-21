@@ -1,5 +1,12 @@
-import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Star, Copy, Check, Download, FileSpreadsheet, RefreshCw, Pencil, FileText, FileType2, ChevronDown } from "lucide-react";
+import { useRef, useEffect, useState, useMemo } from "react";
+import { ArrowLeft, Star, Copy, Check, Download, FileSpreadsheet, RefreshCw, Pencil, FileText, FileType2, ChevronDown, PanelRightOpen } from "lucide-react";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import CodePanel from "./CodePanel";
+import StepTrail from "./StepTrail";
+import VerificationBar from "./VerificationBar";
+import { extractObjects, type AbapObject } from "@/lib/abapObjects";
+import { splitVerification } from "@/lib/verification";
+import { ABAP_QUICK_ACTIONS } from "@/lib/commands";
 import { ChatMessage, ModelId, MODELS, SendOptions } from "@/types/chat";
 import { exportChatAsPdf, exportChatAsWord } from "@/lib/exportChat";
 import MarkdownRenderer from "./MarkdownRenderer";
@@ -70,6 +77,51 @@ const ActiveChat = ({
     for (let k = messages.length - 1; k >= 0; k--) if (messages[k].role === "user") return k;
     return -1;
   })();
+
+  // ── Code panel ───────────────────────────────────────────────────────────
+  // Each assistant answer: text without the verification footer, the parsed checks,
+  // and the development objects it contains.
+  const parsed = useMemo(() => messages.map(m => {
+    if (m.role !== "assistant") return null;
+    const { body, verification } = splitVerification(m.content);
+    return { body, verification, objects: extractObjects(body) };
+  }), [messages]);
+
+  const [panelIndex, setPanelIndex] = useState<number | null>(null);
+  const userClosedPanel = useRef(false);
+  const autoOpenedFor = useRef<number>(-1);
+
+  // Open the panel by itself when a new answer with code has finished (wide screens only),
+  // unless the user closed it in this chat.
+  useEffect(() => {
+    if (isStreaming || lastAssistantIndex < 0) return;
+    if (userClosedPanel.current || autoOpenedFor.current === lastAssistantIndex) return;
+    if ((parsed[lastAssistantIndex]?.objects.length || 0) === 0) return;
+    if (typeof window !== "undefined" && window.innerWidth < 1280) return;
+    autoOpenedFor.current = lastAssistantIndex;
+    setPanelIndex(lastAssistantIndex);
+  }, [isStreaming, lastAssistantIndex, parsed]);
+
+  // When a newer answer with code arrives while the panel is open, follow it.
+  useEffect(() => {
+    if (panelIndex === null || isStreaming) return;
+    if (lastAssistantIndex > panelIndex && (parsed[lastAssistantIndex]?.objects.length || 0) > 0) setPanelIndex(lastAssistantIndex);
+  }, [lastAssistantIndex, isStreaming, parsed, panelIndex]);
+
+  const panelData = panelIndex !== null ? parsed[panelIndex] : null;
+  const previousObjects = useMemo(() => {
+    const map = new Map<string, AbapObject>();
+    if (panelIndex === null) return map;
+    for (let k = panelIndex - 1; k >= 0; k--) {
+      const p = parsed[k];
+      if (!p || p.objects.length === 0) continue;
+      for (const o of p.objects) if (!map.has(o.key)) map.set(o.key, o);
+      break;
+    }
+    return map;
+  }, [panelIndex, parsed]);
+
+  const closePanel = () => { userClosedPanel.current = true; setPanelIndex(null); };
 
   const runExport = async (kind: "pdf" | "word") => {
     setExportOpen(false);
@@ -306,8 +358,8 @@ const ActiveChat = ({
     return null;
   };
 
-  return (
-    <div className="flex flex-col h-full max-w-5xl mx-auto w-full bg-card border-x border-border shadow-sm relative">
+  const chatColumn = (
+    <div className={`flex flex-col h-full w-full bg-card relative ${panelData ? "" : "max-w-5xl mx-auto border-x border-border"}`}>
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card mb-2">
         <div className="flex items-center gap-3">
@@ -355,17 +407,23 @@ const ActiveChat = ({
       <div className="flex-1 overflow-auto px-6 py-4 space-y-6">
         {messages.map((msg, i) => (
           <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-            <div className={`max-w-[80%] rounded-md px-5 py-4 shadow-sm ${msg.role === "user" ? "bg-primary/10 border border-primary/20 text-foreground" : "bg-muted border border-border text-foreground"}`}>
+            <div className={msg.role === "user"
+              ? "max-w-[80%] rounded-lg px-4 py-3 bg-muted border border-border text-foreground"
+              : `w-full text-foreground ${panelIndex === i ? "border-l-2 border-primary pl-4" : "pl-[18px]"}`}>
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                <span className="text-xs font-medium text-muted-foreground">
                   {msg.role === "user" ? "You" : model?.name || "Assistant"}
                 </span>
               </div>
 
               {msg.role === "assistant" ? (
-                <div className="text-sm prose prose-invert max-w-none">
-                  <MarkdownRenderer content={msg.content} />
-                </div>
+                <>
+                  <StepTrail steps={msg.steps} live={isStreaming && i === messages.length - 1} />
+                  <div className="text-sm prose prose-invert max-w-none">
+                    <MarkdownRenderer content={parsed[i]?.body ?? msg.content} />
+                  </div>
+                  {parsed[i]?.verification && <VerificationBar verification={parsed[i]!.verification!} />}
+                </>
               ) : editingId && editingId === msg.ID ? (
                 <div className="flex flex-col gap-2 min-w-[18rem]">
                   <textarea
@@ -395,12 +453,21 @@ const ActiveChat = ({
                   <div className="flex items-center gap-4">
                     <button
                       onClick={() => setRatingModal({ isOpen: true, modelId: modelId, messageId: msg.ID })}
-                      className="text-[10px] text-blue-500 hover:text-blue-700 flex items-center gap-1 transition-colors"
+                      className="text-[10px] text-muted-foreground hover:text-primary flex items-center gap-1 transition-colors"
                     >
-                      <Star className="w-3 h-3" /> Rate Response
+                      <Star className="w-3 h-3" /> Rate answer
                     </button>
+                    {(parsed[i]?.objects.length || 0) > 0 && (
+                      <button
+                        onClick={() => { userClosedPanel.current = false; setPanelIndex(panelIndex === i ? null : i); }}
+                        className={`text-[10px] flex items-center gap-1 transition-colors ${panelIndex === i ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                      >
+                        <PanelRightOpen className="w-3 h-3" />
+                        {panelIndex === i ? "Showing in code panel" : `Open code (${parsed[i]!.objects.length})`}
+                      </button>
+                    )}
                     <button
-                      onClick={() => handleCopy(msg.content, i)}
+                      onClick={() => handleCopy(parsed[i]?.body ?? msg.content, i)}
                       className="text-[10px] text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
                     >
                       {copiedIndex === i ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
@@ -448,6 +515,20 @@ const ActiveChat = ({
                   {formatTime(msg.createdAt || msg.timestamp)}
                 </p>
               </div>
+              {msg.role === "assistant" && i === lastAssistantIndex && !isBusy && (parsed[i]?.objects.length || 0) > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Suggested follow-ups">
+                  {ABAP_QUICK_ACTIONS.map(a => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      onClick={() => onSendMessage(a.prompt, "abap-simple", null, {})}
+                      className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:border-primary/60 hover:text-foreground"
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -480,6 +561,27 @@ const ActiveChat = ({
           onSapConnected={onSapConnected}
         />
       </div>
+
+    </div>
+  );
+
+  return (
+    <div className="h-full w-full">
+      {panelData && panelData.objects.length > 0 ? (
+        <ResizablePanelGroup direction="horizontal" className="h-full">
+          <ResizablePanel defaultSize={52} minSize={32}>{chatColumn}</ResizablePanel>
+          <ResizableHandle withHandle />
+          <ResizablePanel defaultSize={48} minSize={28}>
+            <CodePanel
+              objects={panelData.objects}
+              previous={previousObjects}
+              verification={panelData.verification}
+              caption={`Answer from ${formatTime(messages[panelIndex!]?.createdAt || messages[panelIndex!]?.timestamp)}`}
+              onClose={closePanel}
+            />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      ) : chatColumn}
 
       {ratingModal.isOpen && (
         <RatingPopup

@@ -30,7 +30,7 @@ const ComparisonGrid = ({ responses, isLoading, onAccept, prompt }: ComparisonGr
       {/* PROMPT SECTION */}
       {/* Allowed to expand to its full natural height without inner scrollbars */}
       <div className="mb-8 flex flex-col items-center w-full px-2 pt-4">
-        <p className="text-xs text-muted-foreground font-mono mb-2 text-center tracking-wider">PROMPT</p>
+        <p className="text-xs text-muted-foreground mb-2 w-full max-w-4xl">Your prompt</p>
         <div className="w-full max-w-4xl glass rounded-xl shadow-sm border border-border/50 bg-background/50 p-5 text-sm text-foreground text-left whitespace-pre-wrap leading-relaxed">
           {prompt}
         </div>
