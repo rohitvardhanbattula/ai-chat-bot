@@ -38,13 +38,14 @@ export default function AppearanceDialog({ open, onOpenChange }: { open: boolean
     const a = useAppearance();
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-xl">
+            <DialogContent className="sm:max-w-xl lg:max-w-4xl">
                 <DialogHeader>
                     <DialogTitle>Appearance</DialogTitle>
                     <DialogDescription>Changes apply right away and are remembered in this browser.</DialogDescription>
                 </DialogHeader>
 
-                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Theme">
+                <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
+                <div className="grid grid-cols-2 gap-2 content-start" role="radiogroup" aria-label="Theme">
                     {THEMES.map(t => (
                         <button key={t.id} type="button" role="radio" aria-checked={a.theme === t.id} onClick={() => saveAppearance({ theme: t.id })}
                             className={`relative rounded-lg border p-3 text-left ${a.theme === t.id ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-primary/50'}`}>
@@ -61,7 +62,8 @@ export default function AppearanceDialog({ open, onOpenChange }: { open: boolean
                     ))}
                 </div>
 
-                <div className="space-y-3 pt-2">
+                <div className="space-y-4 min-w-0">
+                <div className="space-y-3">
                     <Segmented<Density> label="Density" value={a.density} onChange={v => saveAppearance({ density: v })}
                         options={[{ id: 'comfortable', label: 'Comfortable' }, { id: 'compact', label: 'Compact' }]} />
                     <Segmented<TextSize> label="Chat text" value={a.chatText} onChange={v => saveAppearance({ chatText: v })} options={SIZES} />
@@ -72,6 +74,8 @@ export default function AppearanceDialog({ open, onOpenChange }: { open: boolean
 
                 <div className="rounded-md border border-border bg-code overflow-hidden" aria-label="Code preview">
                     <CodeHighlighter language="abap" padding="0.5rem 0">{SAMPLE}</CodeHighlighter>
+                </div>
+                </div>
                 </div>
             </DialogContent>
         </Dialog>

@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2, Bug, Network, ListChecks } from 'lucide-react';
 import { searchSapObjects, fetchSapDumps, type SapObjectHit, type SapDump } from '@/lib/api';
+import FloatingList from './FloatingList';
 import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, openSpecWizard, type Category, type SlashCommand } from '@/lib/commands';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
@@ -110,6 +111,8 @@ const ChatInput = ({
     const [isDragging,     setIsDragging]    = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const boxRef = useRef<HTMLDivElement>(null);
+    const isShort = useShortScreen();
     const [slashIndex, setSlashIndex] = useState(0);
     const [slashDismissed, setSlashDismissed] = useState(false);
     const slashMatches = slashDismissed ? [] : matchCommands(input);
@@ -266,13 +269,13 @@ const ChatInput = ({
     );
 
     return (
-        <div className={minimal ? 'w-full' : 'flex flex-col items-stretch gap-6 w-full max-w-4xl mx-auto py-6'}>
+        <div className={minimal ? 'w-full' : 'flex flex-col items-stretch gap-6 short:gap-3 w-full max-w-4xl mx-auto py-6 short:py-2'}>
             {!minimal && (
                 <div className="w-full shrink-0">
-                    <h1 className="text-[1.75rem] leading-tight font-semibold text-foreground tracking-tight">
+                    <h1 className="text-[1.75rem] short:text-xl leading-tight font-semibold text-foreground tracking-tight">
                         {firstName(userName) ? `${greeting()}, ${firstName(userName)}. ` : ''}What are you working on?
                     </h1>
-                    <p className="mt-2 text-muted-foreground text-sm max-w-xl">
+                    <p className="mt-2 text-muted-foreground text-sm max-w-xl short:hidden">
                         Two models answer side by side; you keep the better one. ABAP answers are checked against SAP's released-API list,
                         and compiled on your system when it's connected.
                     </p>
@@ -302,7 +305,7 @@ const ChatInput = ({
                 data-tour="composer"
                 className={`w-full shrink-0 ${minimal ? '' : 'animate-slide-up'}`}
             >
-                <div className={`relative flex flex-col transition-all duration-200 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/25
+                <div ref={boxRef} className={`relative flex flex-col transition-all duration-200 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/25
                     ${minimal ? 'bg-card border-2 border-primary/60 rounded-lg shadow-lg' : 'bg-accent/10 border-2 border-primary/40 rounded-xl shadow-md'}
                     ${isDragging ? 'border-primary ring-4 ring-primary/30' : ''}
                     ${isLimitReached ? 'opacity-50 pointer-events-none grayscale' : ''}`}
@@ -420,12 +423,13 @@ const ChatInput = ({
 
                     {/* Slash command menu */}
                     {slashMatches.length > 0 && (
-                        <div role="listbox" aria-label="Commands" className="absolute left-2 right-2 bottom-full mb-2 z-20 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl">
+                        <FloatingList anchorRef={boxRef} label="Commands" activeIndex={slashIndex}>
                             {slashMatches.map((c, k) => (
                                 <button
                                     key={c.cmd}
                                     type="button"
                                     role="option"
+                                    data-index={k}
                                     aria-selected={k === slashIndex}
                                     onMouseDown={e => e.preventDefault()}
                                     onMouseEnter={() => setSlashIndex(k)}
@@ -439,14 +443,14 @@ const ChatInput = ({
                                     </span>
                                 </button>
                             ))}
-                        </div>
+                        </FloatingList>
                     )}
 
                     {showMentions && (
-                        <div role="listbox" aria-label="SAP objects" className="absolute left-2 right-2 bottom-full mb-2 z-20 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl">
+                        <FloatingList anchorRef={boxRef} label="SAP objects" activeIndex={mentionIndex}>
                             <p className="px-3 pt-1.5 pb-1 text-[11px] text-muted-foreground">Objects on the connected system. The answer will use their current source.</p>
                             {mentionHits.map((h, k) => (
-                                <button key={h.uri} type="button" role="option" aria-selected={k === mentionIndex}
+                                <button key={h.uri} type="button" role="option" data-index={k} aria-selected={k === mentionIndex}
                                     onMouseDown={e => e.preventDefault()} onMouseEnter={() => setMentionIndex(k)} onClick={() => applyMention(h)}
                                     className={`flex w-full items-baseline gap-3 rounded-md px-3 py-1.5 text-left ${k === mentionIndex ? 'bg-muted' : ''}`}>
                                     <span className="font-mono text-xs text-foreground w-52 shrink-0 truncate">{h.name}</span>
@@ -454,7 +458,7 @@ const ChatInput = ({
                                     <span className="text-xs text-muted-foreground truncate">{h.description}{h.packageName ? `, ${h.packageName}` : ''}</span>
                                 </button>
                             ))}
-                        </div>
+                        </FloatingList>
                     )}
 
                     {/* Text area */}
@@ -466,7 +470,7 @@ const ChatInput = ({
                         onKeyDown={handleKeyDown}
                         onPaste={handlePaste}
                         placeholder={isLimitReached ? 'Chat limit reached…' : (placeholder || 'Type your message here…')}
-                        rows={minimal ? 1 : 4}
+                        rows={minimal ? 1 : isShort ? 2 : 4}
                         maxLength={MAX_PROMPT_CHARS}
                         className={`w-full bg-transparent text-foreground placeholder:text-foreground/50 resize-none focus:outline-none ${minimal ? 'px-4 py-3 text-sm' : 'px-5 py-4 text-base'}`}
                         disabled={isBusy}
@@ -554,5 +558,19 @@ const ChatInput = ({
         </div>
     );
 };
+
+/** True on short screens (laptop height with browser chrome), to keep the start screen compact. */
+function useShortScreen() {
+    const query = '(max-height: 760px)';
+    const [short, setShort] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+    useEffect(() => {
+        const mq = window.matchMedia?.(query);
+        if (!mq) return;
+        const on = () => setShort(mq.matches);
+        mq.addEventListener?.('change', on);
+        return () => mq.removeEventListener?.('change', on);
+    }, []);
+    return short;
+}
 
 export default ChatInput;

@@ -26,7 +26,7 @@ const Header = () => {
     };
 
     return (
-        <header className="flex justify-between items-center px-6 py-3 border-b border-border bg-card shrink-0 h-14">
+        <header className="flex justify-between items-center px-6 py-3 short:py-1.5 border-b border-border bg-card shrink-0 h-14 short:h-11">
             <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-primary" />
                 <h1 className="text-base font-semibold">Enterprise AI Hub</h1>

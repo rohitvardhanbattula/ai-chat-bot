@@ -13,6 +13,10 @@ export default {
       },
     },
     extend: {
+      screens: {
+        // laptop screens with browser chrome, e.g. 1366×768 leaves about 600px
+        short: { raw: '(max-height: 760px)' },
+      },
       fontFamily: {
         sans: ["IBM Plex Sans", "system-ui", "sans-serif"],
         mono: ["IBM Plex Mono", "ui-monospace", "monospace"],

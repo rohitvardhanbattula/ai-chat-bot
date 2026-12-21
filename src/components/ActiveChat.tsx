@@ -351,7 +351,7 @@ const ActiveChat = ({
   const chatColumn = (
     <div className={`flex flex-col h-full w-full bg-card relative ${panelData ? "" : "max-w-5xl mx-auto border-x border-border"}`}>
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card mb-2">
+      <div className="flex items-center justify-between px-6 py-3 short:py-1.5 border-b border-border bg-card mb-2 short:mb-0">
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
@@ -395,7 +395,7 @@ const ActiveChat = ({
       <SapSystemBar connectionId={chatId} connected={isSapConnected} />
 
       {/* Messages */}
-      <div className="flex-1 overflow-auto px-6 py-4 space-y-6">
+      <div className="flex-1 overflow-auto px-6 py-4 short:py-3 space-y-6 short:space-y-4">
         {messages.map((msg, i) => (
           <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
             <div className={msg.role === "user"
