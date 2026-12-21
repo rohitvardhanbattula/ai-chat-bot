@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2 } from 'lucide-react';
+import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2, Bug, Network } from 'lucide-react';
+import { searchSapObjects, fetchSapDumps, type SapObjectHit, type SapDump } from '@/lib/api';
 import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, type Category, type SlashCommand } from '@/lib/commands';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
@@ -46,6 +47,7 @@ const START_GROUPS: { title: string; items: { icon: typeof Boxes; label: string;
         items: [
             { icon: ShieldCheck, label: 'Clean-core review', hint: 'Unreleased APIs, their successors, and a corrected version', cmd: '/review' },
             { icon: Gauge,       label: 'Optimize performance', hint: 'ABAP SQL and internal tables, each change explained', cmd: '/optimize' },
+            { icon: Network,     label: 'Impact analysis', hint: 'What could break if you change an object (needs SAP connected)', cmd: '/impact' },
         ],
     },
     {
@@ -53,6 +55,7 @@ const START_GROUPS: { title: string; items: { icon: typeof Boxes; label: string;
         items: [
             { icon: BookOpen,     label: 'Explain code', hint: 'What it does, what it reads, what could go wrong', cmd: '/explain' },
             { icon: FlaskConical, label: 'Write unit tests', hint: 'ABAP Unit with test doubles for the database', cmd: '/test' },
+            { icon: Bug,          label: 'Analyse a short dump', hint: 'Cause and fix for your latest ST22 dump (needs SAP connected)', cmd: '/dump' },
         ],
     },
 ];
@@ -81,6 +84,61 @@ const ChatInput = ({
     const [slashIndex, setSlashIndex] = useState(0);
     const [slashDismissed, setSlashDismissed] = useState(false);
     const slashMatches = slashDismissed ? [] : matchCommands(input);
+
+    // ── @-mentions: autocomplete object names from the connected SAP system ──
+    const [caret, setCaret] = useState(0);
+    const [mentionHits, setMentionHits] = useState<SapObjectHit[]>([]);
+    const [mentionIndex, setMentionIndex] = useState(0);
+    const [mentionDismissed, setMentionDismissed] = useState(false);
+    const mentionQuery = (() => {
+        if (!isSapConnected || !sapSessionId) return null;
+        const m = /(^|[\s(,;:])@([A-Za-z][\w/]{1,39})$/.exec(input.slice(0, caret));
+        return m ? m[2] : null;
+    })();
+    useEffect(() => {
+        if (!mentionQuery || mentionDismissed || !sapSessionId) { setMentionHits([]); return; }
+        let cancelled = false;
+        const t = setTimeout(() => {
+            searchSapObjects(sapSessionId, mentionQuery)
+                .then(r => { if (!cancelled) { setMentionHits(r.slice(0, 10)); setMentionIndex(0); } })
+                .catch(() => { if (!cancelled) setMentionHits([]); });
+        }, 200);
+        return () => { cancelled = true; clearTimeout(t); };
+    }, [mentionQuery, mentionDismissed, sapSessionId]);
+    const showMentions = !!mentionQuery && !mentionDismissed && mentionHits.length > 0;
+
+    const applyMention = useCallback((hit: SapObjectHit) => {
+        if (!mentionQuery) return;
+        const start = caret - mentionQuery.length;
+        const next = `${input.slice(0, start)}${hit.name} ${input.slice(caret)}`;
+        const pos = start + hit.name.length + 1;
+        setInput(next);
+        setMentionHits([]);
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) { el.focus(); el.setSelectionRange(pos, pos); setCaret(pos); }
+        });
+    }, [mentionQuery, caret, input]);
+
+    // ── Short dumps (ST22) of the connected system ──
+    const [dumpsOpen, setDumpsOpen] = useState(false);
+    const [dumps, setDumps] = useState<SapDump[] | null>(null);
+    const [dumpsError, setDumpsError] = useState<string | null>(null);
+    const openDumps = useCallback(async () => {
+        if (!sapSessionId) return;
+        setDumpsOpen(o => !o);
+        setDumps(null);
+        setDumpsError(null);
+        try { setDumps(await fetchSapDumps(sapSessionId)); }
+        catch (err) { setDumpsError(err instanceof Error ? err.message : 'Could not read short dumps.'); }
+    }, [sapSessionId]);
+    const pickDump = useCallback((d: SapDump) => {
+        setDumpsOpen(false);
+        const text = `Analyse this short dump from the connected system. Explain the cause, read the failing program or class if you need it, and propose a fix.\n\n\`\`\`\n${d.summary}\n\`\`\``;
+        setInput(text);
+        setCategory('abap-simple');
+        requestAnimationFrame(() => textareaRef.current?.focus());
+    }, []);
 
     const applyCommand = useCallback((c: SlashCommand) => {
         setInput(c.template);
@@ -140,6 +198,12 @@ const ChatInput = ({
     }, [attach]);
 
     const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (showMentions) {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setMentionIndex(i => (i + 1) % mentionHits.length); return; }
+            if (e.key === 'ArrowUp')   { e.preventDefault(); setMentionIndex(i => (i - 1 + mentionHits.length) % mentionHits.length); return; }
+            if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); applyMention(mentionHits[Math.min(mentionIndex, mentionHits.length - 1)]); return; }
+            if (e.key === 'Escape') { e.preventDefault(); setMentionDismissed(true); return; }
+        }
         if (slashMatches.length > 0) {
             if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex(i => (i + 1) % slashMatches.length); return; }
             if (e.key === 'ArrowUp')   { e.preventDefault(); setSlashIndex(i => (i - 1 + slashMatches.length) % slashMatches.length); return; }
@@ -150,7 +214,7 @@ const ChatInput = ({
             e.preventDefault();
             handleSubmit(e as any);
         }
-    }, [handleSubmit, slashMatches, slashIndex, applyCommand]);
+    }, [handleSubmit, slashMatches, slashIndex, applyCommand, showMentions, mentionHits, mentionIndex, applyMention]);
 
     const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         const selected = e.target.files ? Array.from(e.target.files) : [];
@@ -258,6 +322,34 @@ const ChatInput = ({
                             <Globe className="w-3.5 h-3.5" />
                             {webSearch ? 'Web search on' : 'Web search'}
                         </button>
+                        {isSapConnected && sapSessionId && (
+                            <div className="relative">
+                                <button
+                                    type="button"
+                                    onClick={openDumps}
+                                    aria-expanded={dumpsOpen}
+                                    className="text-xs flex items-center gap-1.5 px-2 py-1 rounded border text-muted-foreground border-border hover:text-primary hover:border-primary/40"
+                                    title="Short dumps (ST22) on the connected system"
+                                >
+                                    <Bug className="w-3.5 h-3.5" /> Short dumps
+                                </button>
+                                {dumpsOpen && (
+                                    <div className="absolute left-0 top-full mt-1 z-30 w-[26rem] max-h-80 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl" role="listbox" aria-label="Short dumps">
+                                        {dumps === null && !dumpsError && <p className="px-3 py-2 text-xs text-muted-foreground">Reading ST22…</p>}
+                                        {dumpsError && <p className="px-3 py-2 text-xs text-fail">{dumpsError}</p>}
+                                        {dumps?.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">No short dumps for your user on this system.</p>}
+                                        {dumps?.map(d => (
+                                            <button key={d.id} type="button" role="option" aria-selected={false} onClick={() => pickDump(d)}
+                                                className="block w-full rounded-md px-3 py-2 text-left hover:bg-muted">
+                                                <span className="block font-mono text-xs text-foreground">{d.error}</span>
+                                                <span className="block text-[11px] text-muted-foreground line-clamp-2 whitespace-pre-line">{d.summary.split('\n').slice(1, 4).join('  ')}</span>
+                                            </button>
+                                        ))}
+                                        <button type="button" onClick={() => setDumpsOpen(false)} className="mt-1 w-full rounded-md px-3 py-1.5 text-left text-[11px] text-muted-foreground hover:bg-muted">Close</button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <input
                             type="file"
@@ -317,11 +409,27 @@ const ChatInput = ({
                         </div>
                     )}
 
+                    {showMentions && (
+                        <div role="listbox" aria-label="SAP objects" className="absolute left-2 right-2 bottom-full mb-2 z-20 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl">
+                            <p className="px-3 pt-1.5 pb-1 text-[11px] text-muted-foreground">Objects on the connected system. The answer will use their current source.</p>
+                            {mentionHits.map((h, k) => (
+                                <button key={h.uri} type="button" role="option" aria-selected={k === mentionIndex}
+                                    onMouseDown={e => e.preventDefault()} onMouseEnter={() => setMentionIndex(k)} onClick={() => applyMention(h)}
+                                    className={`flex w-full items-baseline gap-3 rounded-md px-3 py-1.5 text-left ${k === mentionIndex ? 'bg-muted' : ''}`}>
+                                    <span className="font-mono text-xs text-foreground w-52 shrink-0 truncate">{h.name}</span>
+                                    <span className="text-[11px] text-muted-foreground w-16 shrink-0">{h.type.split('/')[0]}</span>
+                                    <span className="text-xs text-muted-foreground truncate">{h.description}{h.packageName ? `, ${h.packageName}` : ''}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     {/* Text area */}
                     <textarea
                         ref={textareaRef}
                         value={input}
-                        onChange={e => { setInput(e.target.value); setSlashDismissed(false); setSlashIndex(0); }}
+                        onChange={e => { setInput(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); setSlashDismissed(false); setSlashIndex(0); setMentionDismissed(false); }}
+                        onSelect={e => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                         onKeyDown={handleKeyDown}
                         onPaste={handlePaste}
                         placeholder={isLimitReached ? 'Chat limit reached…' : (placeholder || 'Type your message here…')}
@@ -335,7 +443,7 @@ const ChatInput = ({
                     {/* Footer */}
                     <div className={`flex items-center justify-between px-3 py-2 border-t-2 border-primary/10 bg-muted/20 ${minimal ? 'rounded-b-lg' : 'rounded-b-xl'}`}>
                         <span className="text-[11px] text-muted-foreground">
-                            {input.length > 0 ? `${input.length} chars` : 'Type / for commands, Shift + Enter for a new line'}
+                            {input.length > 0 ? `${input.length} chars` : isSapConnected ? 'Type / for commands, @ to name an SAP object' : 'Type / for commands, Shift + Enter for a new line'}
                         </span>
                         <button
                             type="submit"

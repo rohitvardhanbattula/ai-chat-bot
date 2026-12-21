@@ -569,3 +569,31 @@ export const checkConnection = async (sessionId: string): Promise<{ connected: b
     });
     return data?.value ?? data ?? { connected: false, message: 'Unknown error' };
 };
+// ── SAP features (read-only; only for the connection opened by this user) ─────
+export interface SapObjectHit {
+    name: string;
+    type: string;
+    uri: string;
+    packageName: string | null;
+    description: string | null;
+}
+
+export interface SapDump {
+    id: string;
+    author: string | null;
+    error: string;
+    categories: string[];
+    summary: string;
+}
+
+/** Objects on the connected system whose name starts with `q` (for @-mentions). */
+export const searchSapObjects = async (connection: string, q: string): Promise<SapObjectHit[]> => {
+    const data = await apiFetch(`/odata/sap/objects?connection=${encodeURIComponent(connection)}&q=${encodeURIComponent(q)}`);
+    return data?.value || [];
+};
+
+/** Recent short dumps (ST22) on the connected system. */
+export const fetchSapDumps = async (connection: string): Promise<SapDump[]> => {
+    const data = await apiFetch(`/odata/sap/dumps?connection=${encodeURIComponent(connection)}`);
+    return data?.value || [];
+};

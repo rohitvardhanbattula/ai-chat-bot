@@ -17,13 +17,23 @@ export interface SlashCommand {
 
 export const SLASH_COMMANDS: SlashCommand[] = [
     {
+        cmd: '/impact', label: 'Impact analysis', category: 'abap-simple',
+        description: 'Where-used list of an object on your system and what a change could break',
+        template: 'Run a where-used list on the connected system and tell me what could break if I change @',
+    },
+    {
+        cmd: '/dump', label: 'Analyse my latest short dump', category: 'abap-simple',
+        description: 'Reads ST22 on your system, explains the cause and proposes a fix',
+        template: 'Read my most recent short dumps on the connected system, take the latest one, explain the cause and propose a fix.',
+    },
+    {
         cmd: '/explain', label: 'Explain code', category: 'abap-simple',
-        description: 'What the code does, the data it reads, and what could go wrong',
+        description: 'Paste code or name an object with @. What it does, what it reads, what could go wrong',
         template: 'Explain this ABAP code step by step: what it does, which data it reads and changes, and anything risky.\n\n',
     },
     {
         cmd: '/review', label: 'Clean-core review', category: 'abap-simple',
-        description: 'Unreleased APIs with their successors, obsolete syntax, and a corrected version',
+        description: 'Paste code or name an object with @. Unreleased APIs, successors, corrected version',
         template: 'Review this code for ABAP Cloud / clean-core readiness. List every unreleased API with its released successor, obsolete syntax and performance problems, then give the corrected version.\n\n',
     },
     {
