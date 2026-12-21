@@ -11,6 +11,12 @@ build-parameters:
       commands:
         - npm ci
         - npm run build
+        # Copy the fresh build into the approuter BEFORE any module is packaged.
+        # (It used to happen in a separate module that was built after the approuter,
+        # so every deploy shipped the previous build and a second deploy was needed.)
+        - rm -rf approuter/webapp
+        - mkdir -p approuter/webapp
+        - cp -r dist/. approuter/webapp/
 
 modules:
   - name: ai-chatbot-approuter
@@ -28,19 +34,6 @@ modules:
         - default-*.json
         - .gitignore
         - package-lock.json
-
-  - name: ai-chatbot-ui
-    type: html5
-    path: .
-    build-parameters:
-      builder: custom
-      commands:
-        - npm ci
-        - npm run build
-        - mkdir -p approuter/webapp
-        - cp -r dist/. approuter/webapp/
-      supported-platforms: []
-      build-result: dist
 
 resources:
   - name: ai-chatbot-destination
