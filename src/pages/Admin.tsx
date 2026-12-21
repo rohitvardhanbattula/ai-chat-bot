@@ -60,9 +60,33 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
         headers['x-csrf-token'] = await getCsrfToken();
         res = await fetch(`/admin-api/${path}`, { credentials: 'same-origin', ...init, headers });
     }
+    // Anything that isn't JSON (e.g. the app's own index.html) means the admin service isn't behind this address.
+    if (!(res.headers.get('content-type') || '').includes('application/json')) {
+        throw Object.assign(new Error('The admin service is not reachable from this address.'), { status: 0 });
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data?.error || `Request failed (${res.status})`), { status: res.status });
     return data as T;
+}
+
+const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? v as T[] : []);
+
+/** Fill in anything missing so a partial or unexpected answer can't crash the page. */
+function normaliseOverview(o: Partial<Overview> | null | undefined): Overview | null {
+    if (!o || typeof o !== 'object' || !o.totals) return null;
+    return {
+        days: o.days ?? 30,
+        totals: o.totals,
+        perModel: arr(o.perModel),
+        perDay: arr(o.perDay),
+        topUsers: arr(o.topUsers),
+        problems: arr(o.problems),
+        leaderboard: o.leaderboard && typeof o.leaderboard === 'object' ? o.leaderboard : {},
+        settings: o.settings ?? { dailyTokenQuota: null, pricesConfigured: false },
+    };
+}
+function normaliseEval(e: Partial<EvalState> | null | undefined): EvalState {
+    return { running: e?.running ?? null, testsetSize: e?.testsetSize ?? 0, runs: arr(e?.runs) };
 }
 
 const Stat = ({ label, value, note }: { label: string; value: string; note?: string }) => (
@@ -85,7 +109,9 @@ export default function Admin() {
         setError(null);
         try {
             const [o, e] = await Promise.all([adminFetch<Overview>(`overview?days=${days}`), adminFetch<EvalState>('eval')]);
-            setData(o); setEvalState(e);
+            const overview = normaliseOverview(o);
+            if (!overview) throw Object.assign(new Error('The admin service sent an unexpected answer.'), { status: 0 });
+            setData(overview); setEvalState(normaliseEval(e));
             try { localStorage.setItem('isAdmin', '1'); } catch { /* ignore */ }
         } catch (err) {
             const e = err as Error & { status?: number };
@@ -98,20 +124,20 @@ export default function Admin() {
     // Poll while a test-set run is in progress.
     useEffect(() => {
         if (!evalState?.running || evalState.running.finishedAt) return;
-        const t = setInterval(() => adminFetch<EvalState>('eval').then(setEvalState).catch(() => {}), 10_000);
+        const t = setInterval(() => adminFetch<EvalState>('eval').then(x => setEvalState(normaliseEval(x))).catch(() => {}), 10_000);
         return () => clearInterval(t);
     }, [evalState]);
 
     const runTestset = async () => {
         setStarting(true);
-        try { await adminFetch('eval/run', { method: 'POST' }); setEvalState(await adminFetch<EvalState>('eval')); }
+        try { await adminFetch('eval/run', { method: 'POST' }); setEvalState(normaliseEval(await adminFetch<EvalState>('eval'))); }
         catch (err) { setError({ message: (err as Error).message }); }
         finally { setStarting(false); }
     };
 
     const t = data?.totals;
     const running = evalState?.running && !evalState.running.finishedAt ? evalState.running : null;
-    const latestRunId = evalState?.runs[0]?.runId;
+    const latestRunId = evalState?.runs?.[0]?.runId;
     const latest = (evalState?.runs || []).filter(r => r.runId === latestRunId);
 
     return (
@@ -139,6 +165,12 @@ export default function Admin() {
                     <div className="rounded-md border border-fail/40 bg-fail/10 p-4 text-sm">
                         <p className="text-foreground">{error.message}</p>
                         {error.status === 403 && <p className="mt-1 text-muted-foreground">Ask a BTP administrator to assign you the role collection "AI Chat Admin".</p>}
+                        {(error.status === 0 || error.status === 503) && (
+                            <p className="mt-1 text-muted-foreground">
+                                The admin page needs a BTP login, so it only works through the deployed app (the approuter).
+                                It can't show data when the frontend runs on its own, for example in Business Application Studio.
+                            </p>
+                        )}
                     </div>
                 )}
                 {!data && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
