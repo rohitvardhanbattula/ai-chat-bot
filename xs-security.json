@@ -17,5 +17,8 @@
     }
   ],
   "attributes": [],
-  "authorities-inheritance": false
+  "authorities-inheritance": false,
+  "foreign-scope-references": [
+    "$XSAPPNAME(application,ai-chatbackend).Admin"
+  ]
 }

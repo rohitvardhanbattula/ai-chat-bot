@@ -2,10 +2,24 @@
   "authenticationMethod": "route",
   "routes": [
     {
+      "source": "^/admin-api/(.*)$",
+      "target": "/admin/$1",
+      "destination": "AiChatAdmin",
+      "csrfProtection": true,
+      "authenticationType": "xsuaa"
+    },
+    {
+      "source": "^/admin/?$",
+      "target": "/index.html",
+      "localDir": "webapp",
+      "authenticationType": "xsuaa",
+      "cacheControl": "no-cache, no-store, must-revalidate"
+    },
+    {
       "source": "^/?odata/(.*)$",
       "target": "/odata/$1",
       "destination": "AiChatDestination",
-      "csrfProtection": false, 
+      "csrfProtection": false,
       "authenticationType": "none"
     },
     {
@@ -20,5 +34,9 @@
       "localDir": "webapp",
       "authenticationType": "none"
     }
-  ]
+  ],
+  "logout": {
+    "logoutEndpoint": "/admin-logout",
+    "logoutPage": "/"
+  }
 }

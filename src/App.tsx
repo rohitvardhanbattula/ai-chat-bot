@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Index    from './pages/Index';
 import Login    from './pages/Login';
+import Admin    from './pages/Admin';
 import { Toaster } from '@/components/ui/toaster';
 import { isLoggedIn } from '@/lib/api';
 
@@ -15,6 +16,8 @@ export default function App() {
         <BrowserRouter>
             <Routes>
                 <Route path="/login" element={<Login />} />
+                {/* Protected by the approuter with XSUAA (role collection "AI Chat Admin"), not by the app login */}
+                <Route path="/admin" element={<Admin />} />
                 <Route
                     path="/"
                     element={

@@ -8,6 +8,8 @@ import { authLogout, getStoredUsername } from '@/lib/api';
 const Header = () => {
     const navigate = useNavigate();
     const username = getStoredUsername() || 'U';
+    // Shown after the user has opened /admin successfully once (the role check is on the server).
+    const isAdmin = (() => { try { return localStorage.getItem('isAdmin') === '1'; } catch { return false; } })();
 
     const handleLogout = async () => {
         // NOTE: previously this only did localStorage.removeItem('token'/'username'),
@@ -47,6 +49,7 @@ const Header = () => {
                 <DropdownMenuContent align="end">
                     <DropdownMenuItem className="cursor-pointer" onClick={openLibrary}>Snippet library</DropdownMenuItem>
                     <DropdownMenuItem className="cursor-pointer" onClick={openLeaderboard}>Model leaderboard</DropdownMenuItem>
+                    {isAdmin && <DropdownMenuItem className="cursor-pointer" onClick={() => { window.location.href = '/admin'; }}>Admin dashboard</DropdownMenuItem>}
                     <DropdownMenuItem className="cursor-pointer text-fail" onClick={handleLogout}>
                         Sign out
                     </DropdownMenuItem>
