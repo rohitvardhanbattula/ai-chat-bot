@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { MessageSquare, Plus, Search, TerminalSquare } from 'lucide-react';
+import { BookMarked, FileText, MessageSquare, Plus, Search, TerminalSquare, Trophy } from 'lucide-react';
 import {
     CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from '@/components/ui/command';
 import { searchChats } from '@/lib/api';
-import { SLASH_COMMANDS, insertIntoComposer } from '@/lib/commands';
+import { SLASH_COMMANDS, insertIntoComposer, openLeaderboard, openLibrary, openSpecWizard } from '@/lib/commands';
 import type { ChatSearchResult, ChatSession } from '@/types/chat';
 
 interface CommandPaletteProps {
@@ -59,6 +59,15 @@ export default function CommandPalette({ open, onOpenChange, sessions, onSelectS
                 <CommandGroup heading="Actions">
                     <CommandItem value="new chat start" onSelect={() => run(onNewChat)}>
                         <Plus className="mr-2" /> New chat
+                    </CommandItem>
+                    <CommandItem value="spec to code wizard functional specification" onSelect={() => run(() => openSpecWizard())}>
+                        <FileText className="mr-2" /> Spec to code
+                    </CommandItem>
+                    <CommandItem value="snippet library saved code team" onSelect={() => run(openLibrary)}>
+                        <BookMarked className="mr-2" /> Snippet library
+                    </CommandItem>
+                    <CommandItem value="model leaderboard arena ranking" onSelect={() => run(openLeaderboard)}>
+                        <Trophy className="mr-2" /> Model leaderboard
                     </CommandItem>
                 </CommandGroup>
                 <CommandGroup heading="Start with a command">

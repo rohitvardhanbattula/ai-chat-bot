@@ -597,3 +597,52 @@ export const fetchSapDumps = async (connection: string): Promise<SapDump[]> => {
     const data = await apiFetch(`/odata/sap/dumps?connection=${encodeURIComponent(connection)}`);
     return data?.value || [];
 };
+
+// ── Arena (comparison choices) ────────────────────────────────────────────────
+export interface LeaderboardRow { model: string; wins: number; losses: number; games: number; winRate: number }
+export interface Leaderboard { total: number; categories: Record<string, LeaderboardRow[]> }
+
+/** Record which answer was kept on the comparison screen. Best-effort. */
+export const recordVote = async (vote: { category: string; winner: string; loser: string; blind: boolean; promptChars: number }) => {
+    await apiFetch('/odata/arena/vote', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vote),
+    });
+};
+
+export const fetchLeaderboard = async (): Promise<Leaderboard> => apiFetch('/odata/arena/leaderboard');
+
+// ── Snippet library ───────────────────────────────────────────────────────────
+export interface Snippet {
+    ID: string;
+    title: string;
+    objectName: string | null;
+    objectType: string;
+    source: string;
+    note: string | null;
+    shared: boolean;
+    ownerName: string | null;
+    createdAt?: string;
+    mine: boolean;
+}
+
+export const fetchSnippets = async (scope: 'mine' | 'team', q = ''): Promise<Snippet[]> => {
+    const data = await apiFetch(`/odata/snippets?scope=${scope}&q=${encodeURIComponent(q)}`);
+    return data?.value || [];
+};
+
+export const saveSnippet = async (s: { title: string; objectName?: string; objectType?: string; source: string; note?: string; shared: boolean }): Promise<Snippet> =>
+    apiFetch('/odata/snippets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) });
+
+export const deleteSnippet = async (id: string) => {
+    await apiFetch(`/odata/snippets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
+
+// ── Spec to code ──────────────────────────────────────────────────────────────
+export interface PlannedObject { name: string; type: string; purpose: string }
+
+export const planObjects = async (spec: string): Promise<PlannedObject[]> => {
+    const data = await apiFetch('/odata/plan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec }),
+    });
+    return data?.objects || [];
+};

@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2, Bug, Network } from 'lucide-react';
+import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2, Bug, Network, ListChecks } from 'lucide-react';
 import { searchSapObjects, fetchSapDumps, type SapObjectHit, type SapDump } from '@/lib/api';
-import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, type Category, type SlashCommand } from '@/lib/commands';
+import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, openSpecWizard, type Category, type SlashCommand } from '@/lib/commands';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
 import { PiiPanel } from './PiiPanel';
@@ -38,6 +38,7 @@ const START_GROUPS: { title: string; items: { icon: typeof Boxes; label: string;
     {
         title: 'Build',
         items: [
+            { icon: ListChecks, label: 'Spec to code', hint: 'Agree on the object list for a specification, then generate it', cmd: 'wizard' },
             { icon: Boxes,     label: 'RAP business object', hint: 'CDS views, behaviour and service, using released APIs', cmd: '/rap' },
             { icon: FileCode2, label: 'Migrate to ABAP Cloud', hint: 'Rewrite classic code with released APIs only', cmd: '/migrate' },
         ],
@@ -465,12 +466,12 @@ const ChatInput = ({
                             <h2 className="text-xs font-medium text-muted-foreground mb-2">{g.title}</h2>
                             <ul className="divide-y divide-border/70 border-y border-border/70">
                                 {g.items.map(it => {
-                                    const cmd = SLASH_COMMANDS.find(c => c.cmd === it.cmd)!;
+                                    const cmd = SLASH_COMMANDS.find(c => c.cmd === it.cmd);
                                     return (
                                         <li key={it.label}>
                                             <button
                                                 type="button"
-                                                onClick={() => applyCommand(cmd)}
+                                                onClick={() => (cmd ? applyCommand(cmd) : openSpecWizard(textToSend || undefined))}
                                                 className="group flex w-full items-start gap-3 py-3 text-left"
                                             >
                                                 <it.icon className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground group-hover:text-primary" />

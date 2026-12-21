@@ -93,3 +93,11 @@ export function insertIntoComposer(text: string, category?: Category) {
 
 export const PALETTE_EVENT = 'workbench:palette';
 export const openCommandPalette = () => window.dispatchEvent(new CustomEvent(PALETTE_EVENT));
+
+/** Global dialogs (mounted once in Index) that can be opened from anywhere. */
+export const LEADERBOARD_EVENT = 'workbench:leaderboard';
+export const LIBRARY_EVENT = 'workbench:library';
+export const WIZARD_EVENT = 'workbench:wizard';
+export const openLeaderboard = () => window.dispatchEvent(new CustomEvent(LEADERBOARD_EVENT));
+export const openLibrary = () => window.dispatchEvent(new CustomEvent(LIBRARY_EVENT));
+export const openSpecWizard = (spec?: string) => window.dispatchEvent(new CustomEvent(WIZARD_EVENT, { detail: { spec } }));

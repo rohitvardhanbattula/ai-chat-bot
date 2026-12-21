@@ -9,10 +9,10 @@ import StepTrail from "./StepTrail";
 import VerificationBar from "./VerificationBar";
 import { splitVerification } from "@/lib/verification";
 
-const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
+const ModelCard = ({ modelId, response, isLoading, onAccept, displayName }: any) => {
     const [isCopied, setIsCopied] = useState(false);
     const isClaude = modelId.toLowerCase() === 'lovable';
-    const modelName = MODELS && MODELS[modelId] ? MODELS[modelId].name : modelId.toUpperCase();
+    const modelName = displayName || (MODELS && MODELS[modelId] ? MODELS[modelId].name : modelId.toUpperCase());
     
     const hasErrorText = response?.content?.includes("model is not available at the moment");
     const isDisabled = !response || !!response.error || isClaude || isLoading || hasErrorText || !!response.streaming;
@@ -48,7 +48,7 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
     };
 
     return (
-        <Card className={`flex flex-col h-[460px] border-t-2 ${MODELS[modelId]?.borderClass || ''} ${isClaude ? 'opacity-50 pointer-events-none grayscale' : 'hover:border-primary/50 transition-colors'}`}>
+        <Card className={`flex flex-col h-[460px] border-t-2 ${displayName ? 'border-t-border' : MODELS[modelId]?.borderClass || ''} ${isClaude ? 'opacity-50 pointer-events-none grayscale' : 'hover:border-primary/50 transition-colors'}`}>
             <CardHeader className="pb-2 shrink-0 border-b">
                 <CardTitle className="flex justify-between items-center text-lg">
                     <div className="flex items-center gap-2">
@@ -125,7 +125,7 @@ const ModelCard = ({ modelId, response, isLoading, onAccept }: any) => {
                     disabled={isDisabled} 
                     onClick={() => onAccept(modelId)}
                 >
-                    {isClaude || hasErrorText ? 'Unavailable' : 'Accept & Continue'}
+                    {isClaude || hasErrorText ? 'Unavailable' : displayName ? `Keep ${displayName}` : 'Accept & Continue'}
                 </Button>
             </CardFooter>
         </Card>

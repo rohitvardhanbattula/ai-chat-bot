@@ -1,12 +1,15 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult, StreamStep } from '@/types/chat';
+import { AppState, ChatMessage, ModelId, ModelResponse, ChatSession, SendOptions, ChatSearchResult, StreamStep, MODELS } from '@/types/chat';
 import CommandPalette from '@/components/CommandPalette';
-import { PALETTE_EVENT } from '@/lib/commands';
+import { PALETTE_EVENT, LEADERBOARD_EVENT, LIBRARY_EVENT, WIZARD_EVENT } from '@/lib/commands';
+import LeaderboardDialog from '@/components/LeaderboardDialog';
+import SnippetLibrary from '@/components/SnippetLibrary';
+import SpecWizard from '@/components/SpecWizard';
 import {
     fetchSessions, createSession, deleteSession, renameSession,
     fetchSessionMessages, streamChatMessage, streamComparison,
     authLogout, getStoredUsername,
-    remapConnection, searchChats,
+    remapConnection, searchChats, recordVote,
 } from '@/lib/api';
 import ChatInput from '@/components/ChatInput';
 import ComparisonGrid from '@/components/ComparisonGrid';
@@ -47,6 +50,35 @@ const Index = () => {
     const [showLimitPopup, setShowLimitPopup] = useState(false);
     const pendingStreamsRef = useRef(0);
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+    const [libraryOpen, setLibraryOpen] = useState(false);
+    const [wizard, setWizard] = useState<{ open: boolean; spec?: string }>({ open: false });
+
+    useEffect(() => {
+        const onBoard = () => setLeaderboardOpen(true);
+        const onLib = () => setLibraryOpen(true);
+        const onWiz = (e: Event) => setWizard({ open: true, spec: (e as CustomEvent<{ spec?: string }>).detail?.spec });
+        window.addEventListener(LEADERBOARD_EVENT, onBoard);
+        window.addEventListener(LIBRARY_EVENT, onLib);
+        window.addEventListener(WIZARD_EVENT, onWiz);
+        return () => {
+            window.removeEventListener(LEADERBOARD_EVENT, onBoard);
+            window.removeEventListener(LIBRARY_EVENT, onLib);
+            window.removeEventListener(WIZARD_EVENT, onWiz);
+        };
+    }, []);
+
+    // ── Blind comparison ──────────────────────────────────────────────────
+    // With blind mode on, the two answers are shown as "Answer A / Answer B" in a random
+    // order, and the model is revealed only after the user keeps one.
+    const [blindMode, setBlindMode] = useState(() => {
+        try { return localStorage.getItem('blindMode') === '1'; } catch { return false; }
+    });
+    const toggleBlind = useCallback(() => setBlindMode(b => {
+        try { localStorage.setItem('blindMode', b ? '0' : '1'); } catch { /* storage unavailable */ }
+        return !b;
+    }), []);
+    const [comparisonOrder, setComparisonOrder] = useState<ModelId[]>(['claude', 'gpt4o']);
 
     // Ctrl/Cmd + K opens the command palette (also from the start screen link).
     useEffect(() => {
@@ -270,6 +302,7 @@ const Index = () => {
         setAppState('comparison');
         setIsLoading(true);
         setResponses([]);
+        setComparisonOrder(Math.random() < 0.5 ? ['claude', 'gpt4o'] : ['gpt4o', 'claude']);
 
         const models: ModelId[] = ['gpt4o', 'claude'];
         pendingStreamsRef.current = models.length;
@@ -321,6 +354,15 @@ const Index = () => {
     const handleAccept = useCallback(async (modelId: ModelId) => {
         const response = responses.find(r => r.modelId === modelId);
         if (!response) return;
+        // Which answer was kept feeds the model leaderboard (best-effort, never blocks).
+        const other = responses.find(r => r.modelId !== modelId && r.content && !r.streaming);
+        if (other) {
+            recordVote({
+                category: pendingSendRef.current.category, winner: modelId, loser: other.modelId,
+                blind: blindMode, promptChars: currentPrompt.length,
+            }).catch(err => console.warn('[Index] recordVote:', err?.message));
+        }
+        if (blindMode) toast({ title: `You kept ${MODELS[modelId]?.name || modelId}'s answer`, description: 'Blind mode hid the model names until now.' });
         const title = currentPrompt.length > 50 ? currentPrompt.slice(0, 50) + '…' : currentPrompt;
         try {
             const newSession = await createSession(title, modelId, [
@@ -370,7 +412,7 @@ const Index = () => {
                 variant: 'destructive'
             });
         }
-    }, [responses, currentPrompt, extractedText, tempConnectionId, refreshTempId]);
+    }, [responses, currentPrompt, extractedText, tempConnectionId, refreshTempId, blindMode]);
     // ── Chat message handler ──────────────────────────────────────────────
 
     /** Stream an answer into the active chat. `baseMessages` = what the chat shows before the answer. */
@@ -534,6 +576,9 @@ const Index = () => {
                 </DialogContent>
             </Dialog>
             <Header />
+            <LeaderboardDialog open={leaderboardOpen} onOpenChange={setLeaderboardOpen} />
+            <SnippetLibrary open={libraryOpen} onOpenChange={setLibraryOpen} />
+            <SpecWizard open={wizard.open} initialSpec={wizard.spec} onOpenChange={o => setWizard(w => ({ ...w, open: o }))} />
             <CommandPalette
                 open={paletteOpen}
                 onOpenChange={setPaletteOpen}
@@ -709,6 +754,9 @@ const Index = () => {
                                     isLoading={isLoading}
                                     onAccept={handleAccept}
                                     prompt={currentPrompt}
+                                    blind={blindMode}
+                                    onToggleBlind={toggleBlind}
+                                    order={comparisonOrder}
                                 />
                             </div>
                         )}

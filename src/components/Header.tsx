@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { Building2, Search } from 'lucide-react';
-import { openCommandPalette } from '@/lib/commands';
+import { openCommandPalette, openLeaderboard, openLibrary } from '@/lib/commands';
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authLogout, getStoredUsername } from '@/lib/api';
@@ -45,8 +45,10 @@ const Header = () => {
                     </Avatar>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                    <DropdownMenuItem className="cursor-pointer font-medium text-red-600 hover:bg-red-50 hover:text-red-700" onClick={handleLogout}>
-                        Logout
+                    <DropdownMenuItem className="cursor-pointer" onClick={openLibrary}>Snippet library</DropdownMenuItem>
+                    <DropdownMenuItem className="cursor-pointer" onClick={openLeaderboard}>Model leaderboard</DropdownMenuItem>
+                    <DropdownMenuItem className="cursor-pointer text-fail" onClick={handleLogout}>
+                        Sign out
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>

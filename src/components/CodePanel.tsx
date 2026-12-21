@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { diffLines } from 'diff';
-import { Check, Copy, Download, FileArchive, GitCompare, PackageOpen, X } from 'lucide-react';
+import { BookmarkPlus, Check, Copy, Download, FileArchive, GitCompare, PackageOpen, X } from 'lucide-react';
+import { SaveSnippetDialog } from './SnippetLibrary';
 import type { AbapObject } from '@/lib/abapObjects';
 import { TYPE_LABEL } from '@/lib/abapObjects';
 import { downloadAbapGitZip, downloadPlainZip, downloadText, fileNameFor } from '@/lib/abapgit';
@@ -52,6 +53,7 @@ export default function CodePanel({ objects, previous, verification, caption, on
     const [copied, setCopied] = useState(false);
     const [zipMenu, setZipMenu] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
+    const [saving, setSaving] = useState<AbapObject | null>(null);
 
     useEffect(() => {
         if (!objects.some(o => o.key === activeKey)) setActiveKey(objects[0]?.key);
@@ -163,6 +165,10 @@ export default function CodePanel({ objects, previous, verification, caption, on
                         className="flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:text-foreground">
                         <Download className="w-3.5 h-3.5" /> Download
                     </button>
+                    <button type="button" onClick={() => setSaving(active)}
+                        className="flex items-center gap-1 rounded px-2 py-1 text-muted-foreground hover:text-foreground">
+                        <BookmarkPlus className="w-3.5 h-3.5" /> Save to library
+                    </button>
                 </div>
             </div>
 
@@ -181,6 +187,7 @@ export default function CodePanel({ objects, previous, verification, caption, on
                     </SyntaxHighlighter>
                 )}
             </div>
+            <SaveSnippetDialog object={saving} onClose={() => setSaving(null)} />
         </section>
     );
 }
