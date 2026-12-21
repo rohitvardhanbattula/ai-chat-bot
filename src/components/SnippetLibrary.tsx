@@ -96,7 +96,7 @@ export default function SnippetLibrary({ open, onOpenChange }: { open: boolean; 
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete.'); }
     };
 
-    const useInChat = (s: Snippet) => {
+    const sendToChat = (s: Snippet) => {
         onOpenChange(false);
         setTimeout(() => insertIntoComposer(`Use this ${s.objectName ? `${s.objectName} ` : ''}snippet from our library as the starting point:\n\n\`\`\`abap\n${s.source}\n\`\`\`\n\n`, 'abap-simple'), 0);
     };
@@ -153,7 +153,7 @@ export default function SnippetLibrary({ open, onOpenChange }: { open: boolean; 
                                         <Button size="sm" variant="outline" onClick={async () => { await navigator.clipboard.writeText(selected.source); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
                                             {copied ? <Check className="w-3.5 h-3.5 mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}{copied ? 'Copied' : 'Copy'}
                                         </Button>
-                                        <Button size="sm" variant="outline" onClick={() => useInChat(selected)}>
+                                        <Button size="sm" variant="outline" onClick={() => sendToChat(selected)}>
                                             <MessageSquarePlus className="w-3.5 h-3.5 mr-1" /> Use in chat
                                         </Button>
                                         {selected.mine && (
