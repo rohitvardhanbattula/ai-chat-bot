@@ -565,7 +565,7 @@ const Index = () => {
     }, [activeSessionId, activeSession, isLoading, isStreaming, runChatStream]);
 
     return (
-        <div className="flex flex-col h-screen w-full bg-background overflow-hidden font-sans">
+        <div className="flex flex-col h-screen h-dvh w-full bg-background overflow-hidden font-sans">
 
             {/* ── Prompt-limit popup ─────────────────────────────────────────── */}
             <Dialog open={showLimitPopup} onOpenChange={setShowLimitPopup}>
@@ -731,7 +731,7 @@ const Index = () => {
 
                 {/* ── Main content ─────────────────────────────────────────── */}
                 <main className="flex-1 flex flex-col min-w-0 bg-background overflow-hidden">
-                    <header className="flex items-center justify-between px-4 py-3 border-b border-border h-14 shrink-0 bg-card z-10 shadow-sm">
+                    <header className="flex items-center justify-between px-4 py-3 short:py-1 border-b border-border h-14 short:h-10 shrink-0 bg-card z-10 shadow-sm">
                         <div className="flex items-center gap-3">
                             <button
                                 onClick={() => setSidebarOpen(o => !o)}
