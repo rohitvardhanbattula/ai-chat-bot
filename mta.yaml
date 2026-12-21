@@ -11,6 +11,12 @@ build-parameters:
       commands:
         - npm ci
         - npm run build
+        # Copy the fresh build into the approuter BEFORE any module is packaged.
+        # (It used to happen in a separate module that was built after the approuter,
+        # so every deploy shipped the previous build and a second deploy was needed.)
+        - rm -rf approuter/webapp
+        - mkdir -p approuter/webapp
+        - cp -r dist/. approuter/webapp/
 
 modules:
   - name: ai-chatbot-approuter
@@ -19,6 +25,14 @@ modules:
     parameters:
       disk-quota: 512M
       memory: 512M
+    properties:
+      # Admin dashboard only: passes the admin's own BTP login to the backend, which checks the Admin role.
+      # (AiChatDestination uses client credentials, which replaces the user's login, so it can't be used here.)
+      destinations: >
+        [{"name": "ai-backend-admin",
+          "url": "https://the-hackett-group-d-b-a-answerthink--inc--at-developmen3c132e89.cfapps.us10.hana.ondemand.com",
+          "forwardAuthToken": true,
+          "timeout": 600000}]
     requires:
       - name: ai-chatbot-destination
       - name: ai-chatbot-uaa
@@ -28,19 +42,6 @@ modules:
         - default-*.json
         - .gitignore
         - package-lock.json
-
-  - name: ai-chatbot-ui
-    type: html5
-    path: .
-    build-parameters:
-      builder: custom
-      commands:
-        - npm ci
-        - npm run build
-        - mkdir -p approuter/webapp
-        - cp -r dist/. approuter/webapp/
-      supported-platforms: []
-      build-result: dist
 
 resources:
   - name: ai-chatbot-destination
