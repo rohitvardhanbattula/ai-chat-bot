@@ -24,3 +24,6 @@ mta_archives
 *.sw?
 
 approuter/webapp/
+
+# mbt build leftovers
+Makefile_*.mta
