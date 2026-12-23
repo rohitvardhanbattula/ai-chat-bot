@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { Send, AlertCircle, Paperclip, X, Plug, Globe, Boxes, ShieldCheck, Gauge, BookOpen, FlaskConical, FileCode2, Bug, Network, ListChecks } from 'lucide-react';
 import { searchSapObjects, fetchSapDumps, type SapObjectHit, type SapDump } from '@/lib/api';
 import FloatingList from './FloatingList';
+import { commandTemplate, useAppStatus } from '@/lib/appStatus';
 import { matchCommands, INSERT_EVENT, SLASH_COMMANDS, openCommandPalette, openSpecWizard, type Category, type SlashCommand } from '@/lib/commands';
 import { SAPConnectionModal } from './SAPConnectionModal';
 import { AttachmentChip, AttachmentNotices } from './AttachmentChip';
@@ -16,6 +17,10 @@ interface ChatInputProps {
     minimal?: boolean;
     placeholder?: string;
     isLimitReached?: boolean;
+    /** Shown when isLimitReached is set (limit, maintenance). */
+    limitMessage?: string;
+    /** Short note in the box's footer, e.g. "12 of 20 messages in this chat". */
+    footerNote?: string;
     /**
      * The session ID (or tempId) to use when connecting to SAP.
      * Required when minimal=true (active chat mode).
@@ -97,6 +102,8 @@ const ChatInput = ({
     minimal,
     placeholder,
     isLimitReached,
+    limitMessage,
+    footerNote,
     sapSessionId,
     isSapConnected = false,
     onSapConnected,
@@ -113,6 +120,7 @@ const ChatInput = ({
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const boxRef = useRef<HTMLDivElement>(null);
     const isShort = useShortScreen();
+    const appStatus = useAppStatus();
     const [slashIndex, setSlashIndex] = useState(0);
     const [slashDismissed, setSlashDismissed] = useState(false);
     const slashMatches = slashDismissed ? [] : matchCommands(input);
@@ -173,14 +181,15 @@ const ChatInput = ({
     }, []);
 
     const applyCommand = useCallback((c: SlashCommand) => {
-        setInput(c.template);
+        const template = commandTemplate(appStatus, c.cmd, c.template);
+        setInput(template);
         setCategory(c.category);
         setSlashIndex(0);
         requestAnimationFrame(() => {
             const el = textareaRef.current;
-            if (el) { el.focus(); el.setSelectionRange(c.template.length, c.template.length); }
+            if (el) { el.focus(); el.setSelectionRange(template.length, template.length); }
         });
-    }, []);
+    }, [appStatus]);
 
     // Text sent from the command palette or the start screen.
     useEffect(() => {
@@ -285,7 +294,7 @@ const ChatInput = ({
             {isLimitReached && (
                 <div className="w-full flex items-center justify-center gap-2 p-3 text-sm font-medium text-destructive bg-destructive/10 border border-destructive/20 rounded-md animate-in fade-in slide-in-from-bottom-2 shrink-0" role="alert">
                     <AlertCircle className="w-4 h-4" />
-                    Maximum prompt limit (20) reached. Please start a new chat to continue.
+                    {limitMessage || 'This chat has reached its message limit. Start a new chat to continue.'}
                 </div>
             )}
 
@@ -480,6 +489,7 @@ const ChatInput = ({
                     {/* Footer */}
                     <div className={`flex items-center justify-between px-3 py-2 border-t-2 border-primary/10 bg-muted/20 ${minimal ? 'rounded-b-lg' : 'rounded-b-xl'}`}>
                         <span className="text-[11px] text-muted-foreground">
+                            {footerNote && <span className="mr-3 tabular-nums">{footerNote}</span>}
                             {input.length > 0 ? `${input.length} chars` : isSapConnected ? 'Type / for commands, @ to name an SAP object' : 'Type / for commands, Shift + Enter for a new line'}
                         </span>
                         <button
