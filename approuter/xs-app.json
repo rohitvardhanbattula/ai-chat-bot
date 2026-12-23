@@ -4,9 +4,9 @@
     {
       "source": "^/admin-api/(.*)$",
       "target": "/admin/$1",
-      "destination": "ai-backend-admin",
-      "csrfProtection": true,
-      "authenticationType": "xsuaa"
+      "destination": "AiChatDestination",
+      "csrfProtection": false,
+      "authenticationType": "none"
     },
     {
       "source": "^/admin/?$",
