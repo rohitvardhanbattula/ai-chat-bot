@@ -19,6 +19,8 @@ import {
 import ChatInput from '@/components/ChatInput';
 import ComparisonGrid from '@/components/ComparisonGrid';
 import ActiveChat from '@/components/ActiveChat';
+import AppBanner from '@/components/AppBanner';
+import { refreshAppStatus, useAppStatus } from '@/lib/appStatus';
 import Header from '@/components/Header';
 import { useAutoLogout } from '@/hooks/useAutoLogout';
 import { useToast } from '@/components/ui/use-toast';
@@ -41,6 +43,12 @@ const Index = () => {
     const { toast } = useToast();
 
     const [sessions, setSessions] = useState<ChatSession[]>([]);
+    const appStatus = useAppStatus();
+    const appStatusRef = useRef(appStatus);
+    appStatusRef.current = appStatus;
+    const maxChats = appStatus?.limits?.maxChats ?? 0;
+    // Chats added or deleted: re-read the limits (they can change in the admin portal too).
+    useEffect(() => { refreshAppStatus(); }, [sessions.length]);
     const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
@@ -317,6 +325,7 @@ const Index = () => {
 
         const models: ModelId[] = ['gpt4o', 'claude'];
         pendingStreamsRef.current = models.length;
+        const off = appStatusRef.current?.disabledModels ?? [];
 
         const checkDone = () => {
             pendingStreamsRef.current--;
@@ -329,6 +338,12 @@ const Index = () => {
                 if (exists) return prev.map(r => r.modelId === modelId ? { ...r, content: update(r.content), streaming } : r);
                 return [...prev, { modelId, content: update(''), latency: 0, error: '', streaming }];
             });
+            // Switched off in the admin portal: say so instead of sending a request that would be refused.
+            if (off.includes(modelId)) {
+                setText(() => 'This model is temporarily switched off by your administrator. Use the other answer, or try again later.', false);
+                checkDone();
+                return;
+            }
             const buffer = makeChunkBuffer(text => setText(t => t + text));
             streamComparison(modelId, prompt, category, incomingText, (status, content, step) => {
                 if (status === 'step' && step) {
@@ -588,6 +603,7 @@ const Index = () => {
                 </DialogContent>
             </Dialog>
             <Header />
+            <AppBanner />
             <LeaderboardDialog open={leaderboardOpen} onOpenChange={setLeaderboardOpen} />
             <AppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} />
             <OnboardingTour autoStart={appState === 'input'} />
@@ -633,8 +649,14 @@ const Index = () => {
                                 </button>
                             )}
                         </div>
-                        <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2">
-                            {searchHits !== null || searching ? 'Search results' : 'Recent chats'}
+                        <h3 className="flex items-baseline justify-between text-xs font-medium text-muted-foreground mb-2 px-2">
+                            <span>{searchHits !== null || searching ? 'Search results' : 'Recent chats'}</span>
+                            {maxChats > 0 && searchHits === null && !searching && (
+                                <span className={`tabular-nums font-normal ${sessions.length >= maxChats ? 'text-unverified' : ''}`}
+                                    title={`You can keep up to ${maxChats} chats. Delete an older chat to make room.`}>
+                                    {sessions.length} of {maxChats}
+                                </span>
+                            )}
                         </h3>
                     </div>
 
@@ -760,6 +782,9 @@ const Index = () => {
                                         onSapConnected={handleSapConnected}
                                         recentChats={sessions}
                                         onOpenChat={handleSelectSession}
+                                        isLimitReached={!!appStatus?.maintenance?.on}
+                                        limitMessage={appStatus?.maintenance?.message}
+                                        footerNote={maxChats > 0 && sessions.length >= maxChats ? `All ${maxChats} chats used: delete one to keep a new answer` : undefined}
                                         userName={getStoredUsername()}
                                     />
                                 </div>

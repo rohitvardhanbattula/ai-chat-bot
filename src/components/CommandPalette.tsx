@@ -6,6 +6,7 @@ import {
     CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from '@/components/ui/command';
 import { searchChats } from '@/lib/api';
+import { commandTemplate, useAppStatus } from '@/lib/appStatus';
 import { SLASH_COMMANDS, insertIntoComposer, openLeaderboard, openLibrary, openSpecWizard } from '@/lib/commands';
 import type { ChatSearchResult, ChatSession } from '@/types/chat';
 
@@ -34,6 +35,7 @@ export default function CommandPalette({ open, onOpenChange, sessions, onSelectS
         return () => { cancelled = true; clearTimeout(t); };
     }, [query]);
 
+    const appStatus = useAppStatus();
     const run = (fn: () => void) => { onOpenChange(false); setTimeout(fn, 0); };
 
     return (
@@ -88,7 +90,7 @@ export default function CommandPalette({ open, onOpenChange, sessions, onSelectS
                 <CommandGroup heading="Start with a command">
                     {SLASH_COMMANDS.map(c => (
                         <CommandItem key={c.cmd} value={`${c.cmd} ${c.label} ${c.description}`}
-                            onSelect={() => run(() => insertIntoComposer(c.template, c.category))}>
+                            onSelect={() => run(() => insertIntoComposer(commandTemplate(appStatus, c.cmd, c.template), c.category))}>
                             <TerminalSquare className="mr-2" />
                             <span className="font-mono text-xs mr-2 text-muted-foreground">{c.cmd}</span>
                             {c.label}

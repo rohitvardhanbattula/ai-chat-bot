@@ -611,6 +611,18 @@ export const recordVote = async (vote: { category: string; winner: string; loser
 
 export const fetchLeaderboard = async (): Promise<Leaderboard> => apiFetch('/odata/arena/leaderboard');
 
+// ── What the admin portal applies to this user ────────────────────────────────
+export interface AppStatus {
+    banner: { text: string; tone: 'info' | 'warning' | 'success' } | null;
+    maintenance: { on: boolean; message: string } | null;
+    disabledModels: string[];
+    /** 0 = unlimited */
+    limits: { maxChats: number; maxMessages: number; chatsUsed: number; until: string | null };
+    /** Slash command → text, only for commands an admin edited */
+    commands: Record<string, string>;
+}
+export const fetchAppStatus = async (): Promise<AppStatus> => apiFetch('/odata/app/status');
+
 // ── Snippet library ───────────────────────────────────────────────────────────
 export interface Snippet {
     ID: string;

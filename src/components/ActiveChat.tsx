@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useMemo } from "react";
+import { isModelOff, useAppStatus } from '@/lib/appStatus';
 import { ArrowLeft, Star, Copy, Check, Download, FileSpreadsheet, RefreshCw, Pencil, FileText, FileType2, ChevronDown, PanelRightOpen } from "lucide-react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import CodePanel from "./CodePanel";
@@ -82,6 +83,12 @@ const ActiveChat = ({
   // ── Code panel ───────────────────────────────────────────────────────────
   // Each assistant answer: text without the verification footer, the parsed checks,
   // and the development objects it contains.
+  // Limits from the admin portal (0 = unlimited).
+  const appStatus = useAppStatus();
+  const maxMessages = appStatus?.limits?.maxMessages ?? 0;
+  const userMessages = useMemo(() => messages.filter(m => m.role === 'user').length, [messages]);
+  const limitReached = !!maxMessages && userMessages >= maxMessages;
+
   const parsed = useMemo(() => messages.map(m => {
     if (m.role !== "assistant") return null;
     const { body, verification } = splitVerification(m.content);
@@ -545,6 +552,11 @@ const ActiveChat = ({
         <ChatInput
           onSubmit={onSendMessage}
           isLoading={isBusy}
+          isLimitReached={limitReached || !!appStatus?.maintenance?.on || isModelOff(appStatus, modelId)}
+          limitMessage={appStatus?.maintenance?.on ? appStatus.maintenance.message
+            : isModelOff(appStatus, modelId) ? `${model?.name || 'This model'} is temporarily switched off by your administrator. Start a new chat with another model.`
+            : `This chat has reached its limit of ${maxMessages} messages. Start a new chat to continue, or ask your admin for more.`}
+          footerNote={maxMessages ? `${userMessages} of ${maxMessages} messages` : undefined}
           minimal
           placeholder={`Message ${model?.name || 'AI Assistant'}...`}
           sapSessionId={chatId}
