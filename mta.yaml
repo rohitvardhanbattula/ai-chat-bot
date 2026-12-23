@@ -25,6 +25,14 @@ modules:
     parameters:
       disk-quota: 512M
       memory: 512M
+    properties:
+      # Admin dashboard only: passes the admin's own BTP login to the backend, which checks the Admin role.
+      # (AiChatDestination uses client credentials, which replaces the user's login, so it can't be used here.)
+      destinations: >
+        [{"name": "ai-backend-admin",
+          "url": "https://the-hackett-group-d-b-a-answerthink--inc--at-developmen3c132e89.cfapps.us10.hana.ondemand.com",
+          "forwardAuthToken": true,
+          "timeout": 600000}]
     requires:
       - name: ai-chatbot-destination
       - name: ai-chatbot-uaa
